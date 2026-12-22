@@ -6,10 +6,13 @@ import vmem "core:mem/virtual"
 import "core:strings"
 import "core:testing"
 
+import compiler "../../compiler"
 import parser ".."
 
 to_string :: proc(p: ^parser.Parser, e: parser.Expr) -> string {
     switch e.kind {
+    case .Error:
+        return "<error>"
     case parser.Expr_Kind.Int, parser.Expr_Kind.Str, parser.Expr_Kind.Var:
         return fmt.tprintf("%v", e.op)
     case parser.Expr_Kind.Unary:
@@ -85,7 +88,7 @@ test_expressions :: proc(t: ^testing.T) { arena: vmem.Arena
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
 
-        p := parser.init(stream, allocator)
+        p := parser.init(parser.Source{stream = stream, lines = []string{input}}, allocator)
         e := parser.parse_expr(&p)
         actual := to_string(&p, e)
         testing.expect_value(t, actual, expected)
@@ -125,12 +128,12 @@ test_rules :: proc(t: ^testing.T) {
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
 
-        p := parser.init(stream, allocator)
-        parser.parse(&p)
-        parser.normalize(&p)
+        p := parser.init(parser.Source{stream = stream, lines = []string{input}}, allocator)
+        program := parser.parse(&p)
+        compiler.normalize(&program)
 
-        testing.expect_value(t, len(p.rules), 1)
-        rule := p.rules[0]
+        testing.expect_value(t, len(program.rules), 1)
+        rule := program.rules[0]
 
         actual := rule_to_string(&p, rule)
         testing.expect_value(t, actual, expected)

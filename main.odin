@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
+import compiler "./compiler"
 import parser "./parser"
 import tokenizer "./tokenizer"
 
@@ -22,9 +23,10 @@ main :: proc() {
     // stream := os.to_stream(os.stdin)
 
     p := parser.init(source, context.allocator)
-    parser.parse(&p)
-    // parser.print_program(&p)
-
-    // parser.normalize(&p)
-    // parser.print_program(&p)
+    program := parser.parse(&p)
+    // parser.print_program(&program)
+    compiler.normalize(&program)
+    // parser.print_program(&program)
+    fmt.println("-------")
+    compiler.type_inference(&program)
 }

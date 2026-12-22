@@ -18,37 +18,6 @@ TK :: tokenizer.Token_Kind
 @private
 T_Range :: tokenizer.Range
 
-Expr_Kind :: enum {
-    // Expression with parser errors
-    Error,
-    // Logical Expressions
-    Or, And, Atom,
-    // Arithmetic Expressions
-    Binary, Unary, Int, Str, Var,
-}
-
-Expr :: struct {
-    kind: Expr_Kind,
-    op: string,
-    args: [dynamic]Expr,
-
-    a: Token,
-    b: Token,
-}
-
-Relation :: struct {
-    name: string,
-    arity: u8,
-    fields: [dynamic]string,
-    types: [dynamic]string,
-}
-
-Rule :: struct {
-    id: u16,
-    head: [dynamic]Expr,
-    body: Expr,
-}
-
 Source :: struct {
     name: string,
     lines: []string,
@@ -65,11 +34,7 @@ Parser :: struct {
     has_ahead: bool,
     ahead: Token,
 
-    relations: map[string]Relation,
-    rules: [dynamic]Rule,
     next_rule_id: u16,
-
-    next_id: u16,
 }
 
 file_source_init :: proc(path: string, allocator: mem.Allocator) -> Source {
@@ -96,21 +61,24 @@ init :: proc(source: Source, allocator: mem.Allocator) -> Parser {
         allocator = allocator,
         tok = tokenizer.init(source.stream, allocator),
         has_ahead = false,
-        relations = make(map[string]Relation, allocator),
-        rules = make([dynamic]Rule, 0, 4, allocator),
-        next_id = 1
     }
 }
 
-parse :: proc(parser: ^Parser) {
+parse :: proc(parser: ^Parser) -> Program {
+    program := Program{
+        allocator = parser.allocator,
+        relations = make(map[string]Relation, parser.allocator),
+        rules = make([dynamic]Rule, 0, 4, parser.allocator),
+        next_id = 1,
+    }
     for {
         t := next_token(parser)
         if t.kind == TK.End_Of_File {
             break
         } else if t.kind == TK.Decl {
-            parse_decl(parser)
+            parse_decl(parser, &program)
         } else if t.kind == TK.Def {
-            parse_rule(parser)
+            parse_rule(parser, &program)
         } else if t.kind == TK.Error {
             fmt.printf("%v%v %v<%v> %v", t.val, clr.RESET, clr.ERROR, t.kind, clr.RESET)
             break
@@ -119,42 +87,12 @@ parse :: proc(parser: ^Parser) {
             panic("waaat")
         }
     }
+    return program
 }
 
 parse_expr :: proc(parser: ^Parser) -> Expr {
     lhs := parse_operand(parser, .Any_Operand)
     return prec_climbing_parse(parser, lhs, 0, .Any_Operand)
-}
-
-print_program :: proc(parser: ^Parser) {
-    for _, rel in parser.relations {
-        print_rel(rel)
-    }
-    fmt.println()
-    for rule in parser.rules {
-        print_rule(rule)
-    }
-}
-
-normalize :: proc(parser: ^Parser) {
-    new_rules := make([dynamic]Rule, 0, len(parser.rules), parser.allocator)
-    for rule in parser.rules {
-        normalized_body := normalize_expr(parser, rule.body)
-
-        head := make([dynamic]Expr, 0, len(rule.head), parser.allocator)
-        extra := make([dynamic]Expr, 0, 0, parser.allocator)
-        for atom in rule.head {
-            assert( atom.kind == .Atom )
-            normalized := normalize_expr(parser, atom)
-            append(&head, normalized.expr)
-            append(&extra, ..normalized.extra[:])
-        }
-
-        body := merge_normalized(parser, &normalized_body.expr, normalized_body.extra)
-        body = merge_normalized(parser, &body, extra)
-        append(&new_rules, Rule{id = rule.id, head = head, body = body})
-    }
-    parser.rules = new_rules
 }
 
 ///////////////////////////////////////////////////////////////
@@ -175,44 +113,6 @@ next_token :: proc(parser: ^Parser) -> Token {
         return parser.ahead
     }
     return tokenizer.next_token(&parser.tok)
-}
-
-@private
-make_expr :: proc(parser: ^Parser, kind: Expr_Kind, op: string) -> Expr {
-    return Expr{kind = kind, op = op, args = make([dynamic]Expr, 0, 0, parser.allocator)}
-}
-
-@private
-make_expr1 :: proc(parser: ^Parser, kind: Expr_Kind, op: string, a: Expr) -> Expr {
-    e := Expr{kind = kind, op = op}
-    e.args = make([dynamic]Expr, 0, 1, parser.allocator)
-    append(&e.args, a)
-    return e
-}
-
-@private
-make_expr2 :: proc(parser: ^Parser, kind: Expr_Kind, op: string, a: Expr, b: Expr) -> Expr {
-    e := Expr{kind = kind, op = op}
-    e.args = make([dynamic]Expr, 0, 2, parser.allocator)
-    append(&e.args, a)
-    append(&e.args, b)
-    return e
-}
-
-@private
-to_expr_kind :: proc(t: Token) -> Expr_Kind {
-    #partial switch t.kind {
-    case TK.Equal, TK.Not_Equal, TK.Less_Than, TK.Less_Than_Or_Equal, TK.Greater_Than, TK.Greater_Than_Or_Equal:
-        return .Atom
-    case TK.Semicolon:
-        return .Or
-    case TK.Comma:
-        return .And
-    case TK.Plus, TK.Minus, TK.Multiply, TK.Divide, TK.Modulo, TK.Power:
-        return .Binary
-    case:
-        panic("Unexpected token kind")
-    }
 }
 
 @private
@@ -260,13 +160,14 @@ precedence :: proc(t: Token) -> int {
 
 ///////////////////////////////////////////////////////////////
 
-parse_decl :: proc(parser: ^Parser) -> Relation {
+parse_decl :: proc(parser: ^Parser, program: ^Program) -> Relation {
     t := next_token(parser)
     assert( t.kind == .Identifier )
-
-    assert(!(t.val in parser.relations))
+    assert(!(t.val in program.relations))
 
     rel := Relation{name = t.val, arity = 0}
+    rel.fields = make([dynamic]string, 0, 0, program.allocator)
+    rel.types = make([dynamic]string, 0, 0, program.allocator)
 
     t = next_token(parser)
     assert( t.kind == TK.Left_Paren )
@@ -289,7 +190,7 @@ parse_decl :: proc(parser: ^Parser) -> Relation {
         append(&rel.types, t.val)
         rel.arity += 1
     }
-    parser.relations[rel.name] = rel
+    program.relations[rel.name] = rel
     return rel
 }
 
@@ -304,7 +205,7 @@ is_top_level_token :: proc(t: Token) -> bool {
 }
 
 @private
-parse_rule :: proc(parser: ^Parser) {
+parse_rule :: proc(parser: ^Parser, program: ^Program) {
     parser.next_rule_id += 1
     rule := Rule{id = parser.next_rule_id}
     rule.head = make([dynamic]Expr, 0, 1, parser.allocator)
@@ -312,6 +213,15 @@ parse_rule :: proc(parser: ^Parser) {
         atom := parse_operand(parser, .Atom_Only)
         assert( atom.kind == .Atom )
         append(&rule.head, atom)
+        rel := Relation{name=atom.op, arity=u8(len(atom.args))}
+        rel.fields = make([dynamic]string, 0, int(rel.arity), program.allocator)
+        rel.types = make([dynamic]string, 0, int(rel.arity), program.allocator)
+        for arg in atom.args {
+            append(&rel.fields, "")
+            append(&rel.types, expr_type(arg))
+        }
+        update_relation(program, rel)
+
         t := peek_token(parser)
         if t.kind != TK.Comma { break }
         next_token(parser)
@@ -326,7 +236,7 @@ parse_rule :: proc(parser: ^Parser) {
         }
     }
 
-    append(&parser.rules, rule)
+    append(&program.rules, rule)
 }
 
 @private
@@ -354,7 +264,7 @@ parse_operand :: proc(parser: ^Parser, opt: Operand_Mode) -> Expr {
         }
         assert( opt != .No_Atom )
         next_token(parser)
-        atom := make_expr(parser, .Atom, t.val)
+        atom := make_expr(parser.allocator, .Atom, t.val)
         t2: Token
         for {
             if peek_token(parser).kind == TK.Right_Paren {
@@ -380,7 +290,7 @@ parse_operand :: proc(parser: ^Parser, opt: Operand_Mode) -> Expr {
         assert( opt != .Atom_Only )
         // The precedence level of the unary minus
         base := parse_expr_inner(parser, UNARY_PREC + 1, opt)
-        return make_expr1(parser, .Unary, "--", base)
+        return make_expr1(parser.allocator, .Unary, "--", base)
 
     case TK.True:
         return Expr{kind = .Atom, op = "$true"}
@@ -449,7 +359,7 @@ prec_climbing_parse :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, opt: Ope
             return lhs
         }
         if non_assoc_found && is_non_assoc(ahead) {
-            err := make_expr1(parser, .Error, "", lhs)
+            err := make_expr1(parser.allocator, .Error, "", lhs)
             msg := "Unsupported comparison chaining"
             hint := "Break them up!"
             return parse_error(parser, err, ahead, msg, hint)
@@ -478,204 +388,9 @@ prec_climbing_parse :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, opt: Ope
             lhs.b = rhs.b
         } else {
             old_lhs := lhs
-            lhs = make_expr2(parser, kind, op.val, lhs, rhs)
+            lhs = make_expr2(parser.allocator, kind, op.val, lhs, rhs)
             lhs.a, lhs.b = old_lhs.a, rhs.b
         }
     }
     return lhs
-}
-
-///////////////////////////////////////////////////////////////
-
-Paren_Color :: enum {
-    White, Green, Magenta, Grey, Yellow, Cyan
-}
-
-@private
-print_indent :: proc(indent: int) {
-    for _ in 0..<indent { fmt.print("    ") }
-}
-
-print_expr :: proc(e: Expr, color: Paren_Color = .White, indent: int = 0) {
-    paren_colors := clr.PAREN_COLORS
-    #partial switch e.kind {
-    case .Int:
-        fmt.printf("%v%v%v", clr.DEBUG_INT, e.op, clr.RESET)
-    case .Str:
-        fmt.printf("%v\"%v\"%v", clr.DEBUG_STRING, e.op, clr.RESET)
-    case .Var:
-        if e.op[0] == '$' {
-            fmt.printf("%v%v%v", clr.DEBUG_NAME, e.op, clr.RESET)
-        } else {
-            fmt.printf("%v%v%v", clr.DEBUG_OP, e.op, clr.RESET)
-        }
-    case .Atom:
-        print_indent(indent)
-        fmt.printf("%v%v%v(%v", clr.DEBUG_LOOKUP, e.op, clr.LOCATION, clr.RESET)
-        for arg, i in e.args {
-            if i > 0 { fmt.printf("%v, %v", clr.LOCATION, clr.RESET) }
-            print_expr(arg, Paren_Color((int(color) + 1) % 6))
-        }
-        fmt.printf("%v)%v", clr.LOCATION, clr.RESET)
-
-    case .Or:
-        print_indent(indent)
-        fmt.printf("%vUnion%v\n", clr.DEBUG_GROUP, clr.RESET)
-        for arg, i in e.args {
-            if i > 0 {
-                fmt.println()
-                print_indent(indent+1)
-                fmt.printf("%v---------%v\n", clr.DEBUG_GROUP, clr.RESET)
-            }
-            print_expr(arg, color, indent+1)
-        }
-
-    case .And:
-        for arg, i in e.args {
-            if i > 0 { fmt.println() }
-            print_expr(arg, color, indent)
-        }
-
-    case .Binary:
-        fmt.printf("%v(%v", paren_colors[color], clr.RESET)
-        for arg, i in e.args {
-            if i > 0 { fmt.printf(" %v ", e.op) }
-            print_expr(arg, Paren_Color((int(color) + 1) % 6))
-        }
-        fmt.printf("%v)%v", paren_colors[color], clr.RESET)
-    case .Unary:
-        assert( len(e.args) == 1 )
-        fmt.print("-")
-        print_expr(e.args[0], color)
-    }
-}
-
-@private
-print_rel :: proc(rel: Relation) {
-    fmt.printf("%v%v%v/%v%v(", clr.DEBUG_META, rel.name, clr.RESET, rel.arity, clr.LOCATION)
-    for field, i in rel.fields {
-        if i > 0 { fmt.printf("%v, ", clr.LOCATION) }
-        fmt.printf("%v%v%v:%v", clr.DEBUG_OP, field, clr.LOCATION, rel.types[i])
-    }
-    fmt.printf("%v)%v\n", clr.LOCATION, clr.RESET)
-}
-
-@private
-print_rule :: proc(rule: Rule) {
-    fmt.printf("%v#%v                  %v\n", clr.RULE_ID, rule.id, clr.RESET)
-    // for atom in rule.head {
-    //     print_expr(atom)
-    //     fmt.println()
-    // }
-    // fmt.println("<--")
-    if !(rule.body.kind == .Atom && rule.body.op == "$true") {
-        print_expr(rule.body, indent = 0)
-        fmt.println()
-    }
-    for atom in rule.head {
-        fmt.printf("%v--> %v", clr.RULE_ARROW, clr.RESET)
-        print_expr(atom)
-        fmt.println()
-    }
-    fmt.println()
-}
-
-///////////////////////////////////////////////////////////////
-
-@private
-Normalized_Expr :: struct {
-    expr: Expr,
-    extra: [dynamic]Expr
-}
-
-@private
-make_norm_expr :: proc(parser: ^Parser, expr: Expr) -> Normalized_Expr {
-    extra := make([dynamic]Expr, 0, 0, parser.allocator)
-    return Normalized_Expr{expr = expr, extra = extra}
-}
-
-@private
-normalize_expr :: proc(parser: ^Parser, e: Expr) -> Normalized_Expr {
-    if is_normalized(e) { return Normalized_Expr{expr = e} }
-
-    #partial switch e.kind {
-    case .Or:
-        result := make_norm_expr(parser, expr = make_expr(parser, .Or, ";"))
-        for arg in e.args {
-            normalized := normalize_expr(parser, arg)
-            final := merge_normalized(parser, &normalized.expr, normalized.extra)
-            append(&result.expr.args, final)
-        }
-        return result
-
-    case .And:
-        result := make_norm_expr(parser, expr = make_expr(parser, .And, ","))
-        for arg in e.args {
-            normalized := normalize_expr(parser, arg)
-            append(&result.expr.args, normalized.expr)
-            append(&result.expr.args, ..normalized.extra[:])
-        }
-        return result
-
-    case .Atom:
-        result := make_norm_expr(parser, expr = make_expr(parser, .Atom, e.op))
-        for arg in e.args {
-            normalized := normalize_expr(parser, arg)
-            append(&result.expr.args, normalized.expr)
-            append(&result.extra, ..normalized.extra[:])
-        }
-        return result
-
-    case .Binary, .Unary:
-        result := make_norm_expr(parser, expr = Expr{})
-        e2 := make_expr(parser, .Atom, e.op)
-        for arg in e.args {
-            normalized := normalize_expr(parser, arg)
-            append(&e2.args, normalized.expr)
-            append(&result.extra, ..normalized.extra[:])
-        }
-        result.expr = Expr{kind = .Var, op = fmt.tprintf("$%v", parser.next_id)}
-        parser.next_id += 1
-        append(&e2.args, result.expr)
-        append(&result.extra, e2)
-        return result
-
-    case :
-        panic("Unexpected")
-    }
-}
-
-@private
-merge_normalized :: proc(parser: ^Parser, e: ^Expr, extra: [dynamic]Expr) -> Expr {
-    if len(extra) == 0 { return e^ }
-
-    #partial switch e.kind {
-    case .And:
-        append(&e.args, ..extra[:])
-        return e^
-
-    case .Atom, .Or:
-        e2 := make_expr1(parser, .And, ",", e^)
-        append(&e2.args, ..extra[:])
-        return e2
-
-    case :
-        panic("Unexpected")
-    }
-}
-
-@private
-is_normalized :: proc(e: Expr) -> bool {
-    #partial switch e.kind {
-    case .Var, .Int, .Str:
-        return true
-    case .Atom, .And, .Or:
-        for arg in e.args {
-            if !is_normalized(arg) { return false }
-        }
-        return true
-    case .Binary, .Unary:
-        return false
-    }
-    unreachable()
 }
