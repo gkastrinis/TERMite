@@ -2,3 +2,7 @@ decl edge(from:Str, to:Str)
 
 def path(x, y): edge(x, y)
 def path(x, y): edge(x, z), path(z, y)
+
+decl node_id(x:Str, id:Int)
+def edge_ids(x_id * 1000, y_id * 1000):
+	edge(x, y), node_id(x, x_id), node_id(y, y_id)

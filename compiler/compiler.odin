@@ -3,13 +3,22 @@ package compiler
 import "core:fmt"
 import parser "../parser"
 
-normalize :: proc(program: ^parser.Program) {
-    new_rules := make([dynamic]parser.Rule, 0, len(program.rules), program.allocator)
+@private
+Expr :: parser.Expr
+@private
+Program :: parser.Program
+@private
+Rule :: parser.Rule
+@private
+Relation :: parser.Relation
+
+normalize :: proc(program: ^Program) {
+    new_rules := make([dynamic]Rule, 0, len(program.rules), program.allocator)
     for rule in program.rules {
         normalized_body := normalize_expr(program, rule.body)
 
-        head := make([dynamic]parser.Expr, 0, len(rule.head), program.allocator)
-        extra := make([dynamic]parser.Expr, 0, 0, program.allocator)
+        head := make([dynamic]Expr, 0, len(rule.head), program.allocator)
+        extra := make([dynamic]Expr, 0, 0, program.allocator)
         for atom in rule.head {
             assert( atom.kind == .Atom )
             normalized := normalize_expr(program, atom)
@@ -19,31 +28,25 @@ normalize :: proc(program: ^parser.Program) {
 
         body := merge_normalized(program, &normalized_body.expr, normalized_body.extra)
         body = merge_normalized(program, &body, extra)
-        append(&new_rules, parser.Rule{id = rule.id, head = head, body = body})
+        append(&new_rules, Rule{id = rule.id, head = head, body = body})
     }
     program.rules = new_rules
 }
 
-infer_types :: proc(program: ^parser.Program) {
-    for _, rel in program.relations {
-        parser.print_relation(rel)
-    }
-}
-
 @private
 Normalized_Expr :: struct {
-    expr: parser.Expr,
-    extra: [dynamic]parser.Expr
+    expr: Expr,
+    extra: [dynamic]Expr
 }
 
 @private
-make_normalized_expr :: proc(program: ^parser.Program, expr: parser.Expr) -> Normalized_Expr {
-    extra := make([dynamic]parser.Expr, 0, 0, program.allocator)
+make_normalized_expr :: proc(program: ^Program, expr: Expr) -> Normalized_Expr {
+    extra := make([dynamic]Expr, 0, 0, program.allocator)
     return Normalized_Expr{expr = expr, extra = extra}
 }
 
 @private
-normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_Expr {
+normalize_expr :: proc(program: ^Program, e: Expr) -> Normalized_Expr {
     if is_normalized(e) { return Normalized_Expr{expr = e} }
 
     #partial switch e.kind {
@@ -75,14 +78,14 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
         return result
 
     case .Binary, .Unary:
-        result := make_normalized_expr(program, expr = parser.Expr{})
+        result := make_normalized_expr(program, expr = Expr{})
         e2 := parser.make_expr(program.allocator, .Atom, e.op)
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             append(&e2.args, normalized.expr)
             append(&result.extra, ..normalized.extra[:])
         }
-        result.expr = parser.Expr{kind = .Var, op = fmt.tprintf("$%v", program.next_temp_id)}
+        result.expr = Expr{kind = .Var, op = fmt.tprintf("$%v", program.next_temp_id)}
         program.next_temp_id += 1
         append(&e2.args, result.expr)
         append(&result.extra, e2)
@@ -94,7 +97,7 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
 }
 
 @private
-merge_normalized :: proc(program: ^parser.Program, e: ^parser.Expr, extra: [dynamic]parser.Expr) -> parser.Expr {
+merge_normalized :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> Expr {
     if len(extra) == 0 { return e^ }
 
     #partial switch e.kind {
@@ -113,7 +116,7 @@ merge_normalized :: proc(program: ^parser.Program, e: ^parser.Expr, extra: [dyna
 }
 
 @private
-is_normalized :: proc(e: parser.Expr) -> bool {
+is_normalized :: proc(e: Expr) -> bool {
     #partial switch e.kind {
     case .Var, .Int, .Str:
         return true

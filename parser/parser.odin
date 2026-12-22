@@ -211,15 +211,6 @@ parse_rule :: proc(parser: ^Parser, program: ^Program) {
         atom := parse_operand(parser, .Atom_Only)
         assert( atom.kind == .Atom )
         append(&rule.head, atom)
-        rel := Relation{name=atom.op, arity=u8(len(atom.args))}
-        rel.fields = make([dynamic]string, 0, int(rel.arity), program.allocator)
-        rel.types = make([dynamic]string, 0, int(rel.arity), program.allocator)
-        for arg in atom.args {
-            append(&rel.fields, "")
-            append(&rel.types, expr_type(arg))
-        }
-        update_relation(program, rel)
-
         t := peek_token(parser)
         if t.kind != TK.Comma { break }
         next_token(parser)
@@ -394,3 +385,4 @@ parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand
     }
     return lhs
 }
+

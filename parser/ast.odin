@@ -2,6 +2,7 @@ package parser
 
 import "core:fmt"
 import "core:mem"
+import "core:strings"
 
 Expr_Kind :: enum {
     // Expression with parser errors
@@ -85,27 +86,6 @@ to_expr_kind :: proc(t: Token) -> Expr_Kind {
     }
 }
 
-@private
-update_relation :: proc(program: ^Program, rel: Relation) {
-    prev, exists := program.relations[rel.name]
-    if !exists {
-        program.relations[rel.name] = rel
-        return
-    }
-    if prev.arity != rel.arity {
-        panic("Arity error")
-    }
-}
-
-@private
-expr_type :: proc(e: Expr) -> string {
-    #partial switch e.kind {
-    case .Int: return "Int"
-    case .Str: return "Str"
-    case: return "Any"
-    }
-}
-
 print_program :: proc(program: ^Program) {
     for _, rel in program.relations {
         print_relation(rel)
@@ -120,62 +100,70 @@ Paren_Color :: enum {
     White, Green, Magenta, Grey, Yellow, Cyan
 }
 
-@private
-print_indent :: proc(indent: int) {
-    for _ in 0..<indent { fmt.print("    ") }
+print_expr :: proc(e: Expr, color: Paren_Color = .White, indent: int = 0) {
+    buf: strings.Builder
+    defer strings.builder_destroy(&buf)
+    write_expr(&buf, e, color, indent)
+    fmt.print(strings.to_string(buf))
 }
 
-print_expr :: proc(e: Expr, color: Paren_Color = .White, indent: int = 0) {
+@private
+write_indent :: proc(buf: ^strings.Builder, indent: int) {
+    for _ in 0..<indent { fmt.sbprint(buf, "    ") }
+}
+
+@private
+write_expr :: proc(buf: ^strings.Builder, e: Expr, color: Paren_Color = .White, indent: int = 0) {
     paren_colors := clr.PAREN_COLORS
     #partial switch e.kind {
     case .Int:
-        fmt.printf("%v%v%v", clr.DEBUG_INT, e.op, clr.RESET)
+        fmt.sbprintf(buf, "%v%v%v", clr.DEBUG_INT, e.op, clr.RESET)
     case .Str:
-        fmt.printf("%v\"%v\"%v", clr.DEBUG_STRING, e.op, clr.RESET)
+        fmt.sbprintf(buf, "%v\"%v\"%v", clr.DEBUG_STRING, e.op, clr.RESET)
     case .Var:
         if e.op[0] == '$' {
-            fmt.printf("%v%v%v", clr.DEBUG_NAME, e.op, clr.RESET)
+            fmt.sbprintf(buf, "%v%v%v", clr.DEBUG_NAME, e.op, clr.RESET)
         } else {
-            fmt.printf("%v%v%v", clr.DEBUG_OP, e.op, clr.RESET)
+            fmt.sbprintf(buf, "%v%v%v", clr.DEBUG_OP, e.op, clr.RESET)
         }
     case .Atom:
-        print_indent(indent)
-        fmt.printf("%v%v%v(%v", clr.DEBUG_LOOKUP, e.op, clr.LOCATION, clr.RESET)
+        write_indent(buf, indent)
+        fmt.sbprintf(buf, "%v%v%v(%v", clr.DEBUG_LOOKUP, e.op, clr.LOCATION, clr.RESET)
         for arg, i in e.args {
-            if i > 0 { fmt.printf("%v, %v", clr.LOCATION, clr.RESET) }
-            print_expr(arg, Paren_Color((int(color) + 1) % 6))
+            if i > 0 { fmt.sbprintf(buf, "%v, %v", clr.LOCATION, clr.RESET) }
+            write_expr(buf, arg, Paren_Color((int(color) + 1) % 6))
         }
-        fmt.printf("%v)%v", clr.LOCATION, clr.RESET)
+        fmt.sbprintf(buf, "%v)%v", clr.LOCATION, clr.RESET)
 
     case .Or:
-        print_indent(indent)
-        fmt.printf("%vUnion%v\n", clr.DEBUG_GROUP, clr.RESET)
+        write_indent(buf, indent)
+        fmt.sbprintf(buf, "%vUnion%v\n", clr.DEBUG_GROUP, clr.RESET)
         for arg, i in e.args {
             if i > 0 {
-                fmt.println()
-                print_indent(indent+1)
-                fmt.printf("%v---------%v\n", clr.DEBUG_GROUP, clr.RESET)
+                fmt.sbprintln(buf)
+                write_indent(buf, indent+1)
+                fmt.sbprintf(buf, "%v---------%v\n", clr.DEBUG_GROUP, clr.RESET)
             }
-            print_expr(arg, color, indent+1)
+            write_expr(buf, arg, color, indent+1)
         }
 
     case .And:
         for arg, i in e.args {
-            if i > 0 { fmt.println() }
-            print_expr(arg, color, indent)
+            if i > 0 { fmt.sbprintln(buf) }
+            write_expr(buf, arg, color, indent)
         }
 
     case .Binary:
-        fmt.printf("%v(%v", paren_colors[color], clr.RESET)
+        fmt.sbprintf(buf, "%v(%v", paren_colors[color], clr.RESET)
         for arg, i in e.args {
-            if i > 0 { fmt.printf(" %v ", e.op) }
-            print_expr(arg, Paren_Color((int(color) + 1) % 6))
+            if i > 0 { fmt.sbprintf(buf, " %v ", e.op) }
+            write_expr(buf, arg, Paren_Color((int(color) + 1) % 6))
         }
-        fmt.printf("%v)%v", paren_colors[color], clr.RESET)
+        fmt.sbprintf(buf, "%v)%v", paren_colors[color], clr.RESET)
     case .Unary:
         assert( len(e.args) == 1 )
-        fmt.print("-")
-        print_expr(e.args[0], color)
+        fmt.sbprint(buf, "-")
+        write_expr(buf, e.args[0], color)
     }
 }
 
@@ -189,21 +177,50 @@ print_relation :: proc(rel: Relation) {
 }
 
 @private
+rule_line_width :: proc(line: string) -> int {
+    width := 0
+    // Skip ANSI color sequences when measuring the printed line.
+    in_color := false
+    for ch in line {
+        if ch == '\x1b' {
+            in_color = true
+        } else if in_color {
+            if ch == 'm' { in_color = false }
+        } else {
+            width += 1
+        }
+    }
+    return width
+}
+
+@private
 print_rule :: proc(rule: Rule) {
-    fmt.printf("%v#%v                  %v\n", clr.RULE_ID, rule.id, clr.RESET)
-    // for atom in rule.head {
-    //     print_expr(atom)
-    //     fmt.println()
-    // }
-    // fmt.println("<--")
+    buf: strings.Builder
+    defer strings.builder_destroy(&buf)
     if !(rule.body.kind == .Atom && rule.body.op == "$true") {
-        print_expr(rule.body, indent = 0)
-        fmt.println()
+        write_expr(&buf, rule.body)
     }
     for atom in rule.head {
-        fmt.printf("%v--> %v", clr.RULE_ARROW, clr.RESET)
-        print_expr(atom)
-        fmt.println()
+        if len(strings.to_string(buf)) > 0 { fmt.sbprintln(&buf) }
+        fmt.sbprintf(&buf, "%v--> %v", clr.RULE_ARROW, clr.RESET)
+        write_expr(&buf, atom)
     }
-    fmt.println()
+
+    lines := strings.split_lines(strings.to_string(buf))
+    defer delete(lines)
+    label := fmt.aprintf("#%v", rule.id)
+    defer delete(label)
+    width := len(label) + 2
+    for line in lines { width = max(width, rule_line_width(line)) }
+
+    bar := strings.repeat("─", width + 2)
+    defer delete(bar)
+    remaining := width - len(label)
+    left := remaining / 2
+    right := remaining - left
+    fmt.printf("┌%s %v%s%v %s┐\n", bar[:left * len("─")], clr.RULE_ID, label, clr.RESET, bar[:right * len("─")])
+    for line in lines {
+        fmt.printf("│ %s%*s │\n", line, width - rule_line_width(line), "")
+    }
+    fmt.printf("└%s┘\n\n", bar)
 }

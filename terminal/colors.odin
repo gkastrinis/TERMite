@@ -25,4 +25,4 @@ PAREN_COLORS :: [6]string{
 }
 
 RULE_ID    :: "\x1b[40m"
-RULE_ARROW :: "\x1b[45m"
+RULE_ARROW :: "\x1b[35m"
