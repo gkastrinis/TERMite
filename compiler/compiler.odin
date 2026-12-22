@@ -103,7 +103,7 @@ merge_normalized :: proc(program: ^parser.Program, e: ^parser.Expr, extra: [dyna
         return e^
 
     case .Atom, .Or:
-        e2 := parser.make_expr1(program.allocator, .And, ",", e^)
+        e2 := parser.make_expr(program.allocator, .And, ",", e^)
         append(&e2.args, ..extra[:])
         return e2
 

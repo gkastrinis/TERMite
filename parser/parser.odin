@@ -290,7 +290,7 @@ parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> Expr {
         assert( mode != .Atom_Only )
         // The precedence level of the unary minus
         base := parse_expr_with_precedence(parser, UNARY_PREC + 1, mode)
-        return make_expr1(parser.allocator, .Unary, "--", base)
+        return make_expr(parser.allocator, .Unary, "--", base)
 
     case TK.True:
         return Expr{kind = .Atom, op = "$true"}
@@ -359,7 +359,7 @@ parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand
             return lhs
         }
         if non_assoc_found && is_non_associative(lookahead) {
-            err := make_expr1(parser.allocator, .Error, "", lhs)
+            err := make_expr(parser.allocator, .Error, "", lhs)
             msg := "Unsupported comparison chaining"
             hint := "Break them up!"
             return report_parse_error(parser, err, lookahead, msg, hint)
@@ -388,7 +388,7 @@ parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand
             lhs.last_token = rhs.last_token
         } else {
             old_lhs := lhs
-            lhs = make_expr2(parser.allocator, kind, op.value, lhs, rhs)
+            lhs = make_expr(parser.allocator, kind, op.value, lhs, rhs)
             lhs.first_token, lhs.last_token = old_lhs.first_token, rhs.last_token
         }
     }

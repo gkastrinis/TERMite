@@ -41,11 +41,19 @@ Program :: struct {
     rules: [dynamic]Rule,
 }
 
-make_expr :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string) -> Expr {
+make_expr :: proc {
+    make_expr_0,
+    make_expr_1,
+    make_expr_2,
+}
+
+@private
+make_expr_0 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string) -> Expr {
     return Expr{kind = kind, op = op, args = make([dynamic]Expr, 0, 0, allocator)}
 }
 
-make_expr1 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string, a: Expr) -> Expr {
+@private
+make_expr_1 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string, a: Expr) -> Expr {
     e := Expr{kind = kind, op = op}
     e.args = make([dynamic]Expr, 0, 1, allocator)
     append(&e.args, a)
@@ -53,7 +61,7 @@ make_expr1 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string, a: Exp
 }
 
 @private
-make_expr2 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string, a: Expr, b: Expr) -> Expr {
+make_expr_2 :: proc(allocator: mem.Allocator, kind: Expr_Kind, op: string, a: Expr, b: Expr) -> Expr {
     e := Expr{kind = kind, op = op}
     e.args = make([dynamic]Expr, 0, 2, allocator)
     append(&e.args, a)
