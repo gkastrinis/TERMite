@@ -24,9 +24,9 @@ normalize :: proc(program: ^parser.Program) {
     program.rules = new_rules
 }
 
-type_inference :: proc(program: ^parser.Program) {
+infer_types :: proc(program: ^parser.Program) {
     for _, rel in program.relations {
-        parser.print_rel(rel)
+        parser.print_relation(rel)
     }
 }
 
@@ -37,7 +37,7 @@ Normalized_Expr :: struct {
 }
 
 @private
-make_norm_expr :: proc(program: ^parser.Program, expr: parser.Expr) -> Normalized_Expr {
+make_normalized_expr :: proc(program: ^parser.Program, expr: parser.Expr) -> Normalized_Expr {
     extra := make([dynamic]parser.Expr, 0, 0, program.allocator)
     return Normalized_Expr{expr = expr, extra = extra}
 }
@@ -48,7 +48,7 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
 
     #partial switch e.kind {
     case .Or:
-        result := make_norm_expr(program, expr = parser.make_expr(program.allocator, .Or, ";"))
+        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .Or, ";"))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             final := merge_normalized(program, &normalized.expr, normalized.extra)
@@ -57,7 +57,7 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
         return result
 
     case .And:
-        result := make_norm_expr(program, expr = parser.make_expr(program.allocator, .And, ","))
+        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .And, ","))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             append(&result.expr.args, normalized.expr)
@@ -66,7 +66,7 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
         return result
 
     case .Atom:
-        result := make_norm_expr(program, expr = parser.make_expr(program.allocator, .Atom, e.op))
+        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .Atom, e.op))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             append(&result.expr.args, normalized.expr)
@@ -75,15 +75,15 @@ normalize_expr :: proc(program: ^parser.Program, e: parser.Expr) -> Normalized_E
         return result
 
     case .Binary, .Unary:
-        result := make_norm_expr(program, expr = parser.Expr{})
+        result := make_normalized_expr(program, expr = parser.Expr{})
         e2 := parser.make_expr(program.allocator, .Atom, e.op)
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             append(&e2.args, normalized.expr)
             append(&result.extra, ..normalized.extra[:])
         }
-        result.expr = parser.Expr{kind = .Var, op = fmt.tprintf("$%v", program.next_id)}
-        program.next_id += 1
+        result.expr = parser.Expr{kind = .Var, op = fmt.tprintf("$%v", program.next_temp_id)}
+        program.next_temp_id += 1
         append(&e2.args, result.expr)
         append(&result.extra, e2)
         return result

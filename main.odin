@@ -14,7 +14,7 @@ main :: proc() {
         fmt.printf("usage: %v <file>", args[0])
         return
     }
-    source := parser.file_source_init(args[1], context.allocator)
+    source := parser.load_source(args[1], context.allocator)
     if source.failed { return }
 
     // input := "def foo(): bar(), x > 1 < 2"
@@ -28,5 +28,5 @@ main :: proc() {
     compiler.normalize(&program)
     // parser.print_program(&program)
     fmt.println("-------")
-    compiler.type_inference(&program)
+    compiler.infer_types(&program)
 }

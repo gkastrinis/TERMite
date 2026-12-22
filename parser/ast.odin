@@ -17,8 +17,8 @@ Expr :: struct {
     op: string,
     args: [dynamic]Expr,
 
-    a: Token,
-    b: Token,
+    first_token: Token,
+    last_token: Token,
 }
 
 Relation :: struct {
@@ -36,7 +36,7 @@ Rule :: struct {
 
 Program :: struct {
     allocator: mem.Allocator,
-    next_id: u16,
+    next_temp_id: u16,
     relations: map[string]Relation,
     rules: [dynamic]Rule,
 }
@@ -100,7 +100,7 @@ expr_type :: proc(e: Expr) -> string {
 
 print_program :: proc(program: ^Program) {
     for _, rel in program.relations {
-        print_rel(rel)
+        print_relation(rel)
     }
     fmt.println()
     for rule in program.rules {
@@ -171,7 +171,7 @@ print_expr :: proc(e: Expr, color: Paren_Color = .White, indent: int = 0) {
     }
 }
 
-print_rel :: proc(rel: Relation) {
+print_relation :: proc(rel: Relation) {
     fmt.printf("%v%v%v/%v%v(", clr.DEBUG_META, rel.name, clr.RESET, rel.arity, clr.LOCATION)
     for field, i in rel.fields {
         if i > 0 { fmt.printf("%v, ", clr.LOCATION) }

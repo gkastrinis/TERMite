@@ -1,7 +1,7 @@
 # Tokenizer
 
 The tokenizer reads an `io.Stream` and returns one `Token` at a time. Each token
-has a `kind` from `Token_Kind` and a string `val`. It skips spaces, tabs, CR,
+has a `kind` from `Token_Kind` and a string `value`. It skips spaces, tabs, CR,
 LF, and `//` line comments.
 
 ## Lexical rules
@@ -18,7 +18,7 @@ Identifiers and integers use ASCII characters. Keywords are recognized only
 when the complete identifier matches: `false` is a keyword, while `false123` is
 an identifier.
 
-A string token's `val` excludes the surrounding quotes and retains its escape
+A string token's `value` excludes the surrounding quotes and retains its escape
 characters. The backslash only controls whether the next quote closes the
 string; escape sequences are not decoded.
 

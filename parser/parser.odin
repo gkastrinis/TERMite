@@ -15,8 +15,6 @@ clr :: terminal
 Token :: tokenizer.Token
 @private
 TK :: tokenizer.Token_Kind
-@private
-T_Range :: tokenizer.Range
 
 Source :: struct {
     name: string,
@@ -31,13 +29,13 @@ Parser :: struct {
     allocator: mem.Allocator,
 
     tok: tokenizer.Tokenizer,
-    has_ahead: bool,
-    ahead: Token,
+    has_lookahead: bool,
+    lookahead: Token,
 
     next_rule_id: u16,
 }
 
-file_source_init :: proc(path: string, allocator: mem.Allocator) -> Source {
+load_source :: proc(path: string, allocator: mem.Allocator) -> Source {
     source_bytes, err := os.read_entire_file(path, allocator)
     if err != nil {
         fmt.eprintln("could not read file:", path, err)
@@ -60,7 +58,7 @@ init :: proc(source: Source, allocator: mem.Allocator) -> Parser {
         source = source,
         allocator = allocator,
         tok = tokenizer.init(source.stream, allocator),
-        has_ahead = false,
+        has_lookahead = false,
     }
 }
 
@@ -69,7 +67,7 @@ parse :: proc(parser: ^Parser) -> Program {
         allocator = parser.allocator,
         relations = make(map[string]Relation, parser.allocator),
         rules = make([dynamic]Rule, 0, 4, parser.allocator),
-        next_id = 1,
+        next_temp_id = 1,
     }
     for {
         t := next_token(parser)
@@ -80,10 +78,10 @@ parse :: proc(parser: ^Parser) -> Program {
         } else if t.kind == TK.Def {
             parse_rule(parser, &program)
         } else if t.kind == TK.Error {
-            fmt.printf("%v%v %v<%v> %v", t.val, clr.RESET, clr.ERROR, t.kind, clr.RESET)
+            fmt.printf("%v%v %v<%v> %v", t.value, clr.RESET, clr.ERROR, t.kind, clr.RESET)
             break
         } else {
-            fmt.printf("%v%v %v<%v> %v", t.val, clr.RESET, clr.LOCATION, t.kind, clr.RESET)
+            fmt.printf("%v%v %v<%v> %v", t.value, clr.RESET, clr.LOCATION, t.kind, clr.RESET)
             panic("waaat")
         }
     }
@@ -91,32 +89,32 @@ parse :: proc(parser: ^Parser) -> Program {
 }
 
 parse_expr :: proc(parser: ^Parser) -> Expr {
-    lhs := parse_operand(parser, .Any_Operand)
-    return prec_climbing_parse(parser, lhs, 0, .Any_Operand)
+    lhs := parse_operand(parser, .Any)
+    return parse_expr_rhs(parser, lhs, 0, .Any)
 }
 
 ///////////////////////////////////////////////////////////////
 
 @private
 peek_token :: proc(parser: ^Parser) -> Token {
-    if !parser.has_ahead {
-        parser.ahead = next_token(parser)
-        parser.has_ahead = true
+    if !parser.has_lookahead {
+        parser.lookahead = next_token(parser)
+        parser.has_lookahead = true
     }
-    return parser.ahead
+    return parser.lookahead
 }
 
 @private
 next_token :: proc(parser: ^Parser) -> Token {
-    if parser.has_ahead {
-        parser.has_ahead = false
-        return parser.ahead
+    if parser.has_lookahead {
+        parser.has_lookahead = false
+        return parser.lookahead
     }
     return tokenizer.next_token(&parser.tok)
 }
 
 @private
-is_non_assoc :: proc(t: Token) -> bool {
+is_non_associative :: proc(t: Token) -> bool {
     #partial switch t.kind {
     case TK.Equal, TK.Not_Equal, TK.Less_Than, TK.Less_Than_Or_Equal, TK.Greater_Than, TK.Greater_Than_Or_Equal:
         return true
@@ -126,7 +124,7 @@ is_non_assoc :: proc(t: Token) -> bool {
 }
 
 @private
-is_right_assoc :: proc(t: Token) -> bool {
+is_right_associative :: proc(t: Token) -> bool {
     return t.kind == TK.Power
 }
 
@@ -163,9 +161,9 @@ precedence :: proc(t: Token) -> int {
 parse_decl :: proc(parser: ^Parser, program: ^Program) -> Relation {
     t := next_token(parser)
     assert( t.kind == .Identifier )
-    assert(!(t.val in program.relations))
+    assert(!(t.value in program.relations))
 
-    rel := Relation{name = t.val, arity = 0}
+    rel := Relation{name = t.value, arity = 0}
     rel.fields = make([dynamic]string, 0, 0, program.allocator)
     rel.types = make([dynamic]string, 0, 0, program.allocator)
 
@@ -186,8 +184,8 @@ parse_decl :: proc(parser: ^Parser, program: ^Program) -> Relation {
         t = next_token(parser)
         assert( t.kind == TK.Identifier )
 
-        append(&rel.fields, name.val)
-        append(&rel.types, t.val)
+        append(&rel.fields, name.value)
+        append(&rel.types, t.value)
         rel.arity += 1
     }
     program.relations[rel.name] = rel
@@ -241,55 +239,57 @@ parse_rule :: proc(parser: ^Parser, program: ^Program) {
 
 @private
 Operand_Mode :: enum {
-    Atom_Only, No_Atom, Any_Operand
+    Any,
+    Atom_Only,
+    No_Atom,
 }
 
 @private
-parse_operand :: proc(parser: ^Parser, opt: Operand_Mode) -> Expr {
+parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> Expr {
     t := next_token(parser)
     #partial switch t.kind {
     case TK.Int:
-        assert( opt != .Atom_Only )
-        e := Expr{kind = .Int, op = t.val, a = t, b = t}
+        assert( mode != .Atom_Only )
+        e := Expr{kind = .Int, op = t.value, first_token = t, last_token = t}
         return e
     case TK.Str:
-        assert( opt != .Atom_Only )
-        e := Expr{kind = .Str, op = t.val, a = t, b = t}
+        assert( mode != .Atom_Only )
+        e := Expr{kind = .Str, op = t.value, first_token = t, last_token = t}
         return e
 
     case TK.Identifier:
         if peek_token(parser).kind != TK.Left_Paren {
-            assert( opt != .Atom_Only )
-            return Expr{kind = .Var, op = t.val, a = t, b = t}
+            assert( mode != .Atom_Only )
+            return Expr{kind = .Var, op = t.value, first_token = t, last_token = t}
         }
-        assert( opt != .No_Atom )
+        assert( mode != .No_Atom )
         next_token(parser)
-        atom := make_expr(parser.allocator, .Atom, t.val)
+        atom := make_expr(parser.allocator, .Atom, t.value)
         t2: Token
         for {
             if peek_token(parser).kind == TK.Right_Paren {
                 t2 = next_token(parser)
                 break
             }
-            e := parse_expr_inner(parser, ARITHMETIC_PREC, .No_Atom)
+            e := parse_expr_with_precedence(parser, ARITHMETIC_PREC, .No_Atom)
             append(&atom.args, e)
             if peek_token(parser).kind == TK.Comma { next_token(parser) }
         }
-        atom.a, atom.b = t, t2
+        atom.first_token, atom.last_token = t, t2
         return atom
 
     case TK.Left_Paren:
-        assert( opt != .Atom_Only )
-        e := parse_expr_inner(parser, 0, opt)
+        assert( mode != .Atom_Only )
+        e := parse_expr_with_precedence(parser, 0, mode)
         t2 := next_token(parser)
         assert( t2.kind == TK.Right_Paren )
-        e.a, e.b = t, t2
+        e.first_token, e.last_token = t, t2
         return e
 
     case TK.Minus:
-        assert( opt != .Atom_Only )
+        assert( mode != .Atom_Only )
         // The precedence level of the unary minus
-        base := parse_expr_inner(parser, UNARY_PREC + 1, opt)
+        base := parse_expr_with_precedence(parser, UNARY_PREC + 1, mode)
         return make_expr1(parser.allocator, .Unary, "--", base)
 
     case TK.True:
@@ -298,18 +298,18 @@ parse_operand :: proc(parser: ^Parser, opt: Operand_Mode) -> Expr {
         return Expr{kind = .Atom, op = "$false"}
 
     case:
-        return parse_error(parser, Expr{kind = .Error}, t, "Unexpected symbol")
+        return report_parse_error(parser, Expr{kind = .Error}, t, "Unexpected symbol")
     }
 }
 
 @private
-parse_expr_inner :: proc(parser: ^Parser, min_prec: int, opt: Operand_Mode) -> Expr {
-    lhs := parse_operand(parser, opt)
-    return prec_climbing_parse(parser, lhs, min_prec, opt)
+parse_expr_with_precedence :: proc(parser: ^Parser, min_prec: int, mode: Operand_Mode) -> Expr {
+    lhs := parse_operand(parser, mode)
+    return parse_expr_rhs(parser, lhs, min_prec, mode)
 }
 
 @private
-parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
+report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
     fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
         clr.FILE,
         parser.source.name,
@@ -326,8 +326,8 @@ parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: str
     row: int
     space_stop: int
     if len(err.args) > 0 {
-        row = int(err.args[0].a.range.start_row) - 1
-        space_stop = int(err.args[0].a.range.start_col) - 1
+        row = int(err.args[0].first_token.range.start_row) - 1
+        space_stop = int(err.args[0].first_token.range.start_col) - 1
     } else {
         row = int(t.range.start_row) - 1
         space_stop = int(start)
@@ -349,47 +349,47 @@ parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: str
 }
 
 @private
-prec_climbing_parse :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, opt: Operand_Mode) -> Expr {
+parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand_Mode) -> Expr {
     lhs := lhs_
     non_assoc_found := false
-    ahead := peek_token(parser)
+    lookahead := peek_token(parser)
     for {
-        ahead_prec := precedence(ahead)
-        if !((is_non_assoc(ahead) && ahead_prec > min_prec) || ahead_prec >= min_prec ) {
+        lookahead_prec := precedence(lookahead)
+        if !((is_non_associative(lookahead) && lookahead_prec > min_prec) || lookahead_prec >= min_prec ) {
             return lhs
         }
-        if non_assoc_found && is_non_assoc(ahead) {
+        if non_assoc_found && is_non_associative(lookahead) {
             err := make_expr1(parser.allocator, .Error, "", lhs)
             msg := "Unsupported comparison chaining"
             hint := "Break them up!"
-            return parse_error(parser, err, ahead, msg, hint)
+            return report_parse_error(parser, err, lookahead, msg, hint)
         }
-        if is_non_assoc(ahead) { non_assoc_found = true }
+        if is_non_associative(lookahead) { non_assoc_found = true }
 
         op := next_token(parser)
-        rhs := parse_operand(parser, opt)
-        ahead = peek_token(parser)
+        rhs := parse_operand(parser, mode)
+        lookahead = peek_token(parser)
         for {
             op_prec := precedence(op)
-            ahead_prec = precedence(ahead)
-            if !((is_right_assoc(ahead) && ahead_prec == op_prec) || ahead_prec > op_prec) {
+            lookahead_prec = precedence(lookahead)
+            if !((is_right_associative(lookahead) && lookahead_prec == op_prec) || lookahead_prec > op_prec) {
                 break
             }
-            new_prec := op_prec + (ahead_prec > op_prec ? 1 : 0)
-            rhs = prec_climbing_parse(parser, rhs, new_prec, opt)
+            new_prec := op_prec + (lookahead_prec > op_prec ? 1 : 0)
+            rhs = parse_expr_rhs(parser, rhs, new_prec, mode)
             if rhs.kind == .Error { return rhs }
-            ahead = peek_token(parser)
+            lookahead = peek_token(parser)
         }
 
         // Flatten And, Or
         kind := to_expr_kind(op)
         if (lhs.kind == .And || lhs.kind == .Or) && lhs.kind == kind {
             append(&lhs.args, rhs)
-            lhs.b = rhs.b
+            lhs.last_token = rhs.last_token
         } else {
             old_lhs := lhs
-            lhs = make_expr2(parser.allocator, kind, op.val, lhs, rhs)
-            lhs.a, lhs.b = old_lhs.a, rhs.b
+            lhs = make_expr2(parser.allocator, kind, op.value, lhs, rhs)
+            lhs.first_token, lhs.last_token = old_lhs.first_token, rhs.last_token
         }
     }
     return lhs

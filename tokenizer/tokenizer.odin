@@ -21,7 +21,7 @@ Token_Kind :: enum {
 
 Token :: struct {
     kind: Token_Kind,
-    val: string,
+    value: string,
     range: Range,
 }
 
@@ -36,14 +36,14 @@ Tokenizer :: struct {
     stream: io.Stream,
     allocator: mem.Allocator,
 
-    ahead: rune,
-    ahead_error: io.Error,
-    has_ahead: bool,
+    lookahead: rune,
+    lookahead_error: io.Error,
+    has_lookahead: bool,
 
     snap_row: u32,
     snap_col: u32,
-    curr_row: u32,
-    curr_col: u32,
+    current_row: u32,
+    current_col: u32,
 
     buffer: [dynamic]rune,
     in_error: bool,
@@ -54,50 +54,50 @@ init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
         stream = stream,
         allocator = allocator,
         buffer = make([dynamic]rune, 0, 64, allocator),
-        has_ahead = false,
-        ahead_error = nil,
-        curr_row = 1,
-        curr_col = 1,
+        has_lookahead = false,
+        lookahead_error = nil,
+        current_row = 1,
+        current_col = 1,
         in_error = false,
     }
 }
 
 next_token :: proc(tok: ^Tokenizer) -> Token {
-    snap_pos(tok)
-    if tok.in_error { return register_token(tok, .Error, "PREV_ERR") }
+    mark_token_start(tok)
+    if tok.in_error { return make_token(tok, .Error, "PREV_ERR") }
 
     for {
         r, err := peek_rune(tok)
-        if err != nil { return register_token(tok, .End_Of_File, "") }
+        if err != nil { return make_token(tok, .End_Of_File, "") }
         if is_whitespace(r) {
             next_rune(tok)
-            snap_pos(tok)
+            mark_token_start(tok)
             continue
         }
         if r == '/' {
-            if tok_divide(tok) { return register_token(tok, .Divide, "/") }
-            snap_pos(tok)
+            if scan_slash(tok) { return make_token(tok, .Divide, "/") }
+            mark_token_start(tok)
             continue
         }
 
         if r == '"' {
             next_rune(tok)
-            return tok_string(tok)
+            return scan_string(tok)
 
-        } else if is_num(r) {
-            return tok_number(tok)
+        } else if is_digit(r) {
+            return scan_number(tok)
 
         } else if is_id_start(r) {
-            return tok_id_like(tok)
+            return scan_identifier_or_keyword(tok)
 
         } else if is_boundary(r) {
-            return tok_boundary(tok)
+            return scan_boundary(tok)
 
         } else {
             next_rune(tok)
             append(&tok.buffer, r)
             tok.in_error = true
-            return register_token(tok, .Error, buffer_to_str(tok))
+            return make_token(tok, .Error, buffer_to_string(tok))
         }
     }
     unreachable()
@@ -109,7 +109,7 @@ print_token :: proc(t: Token) {
         clr.TOKEN_KIND,
         t.kind,
         clr.TOKEN_VALUE,
-        t.val,
+        t.value,
         clr.RESET,
         clr.LOCATION,
         t.range.start_row, t.range.start_col, t.range.stop_row, t.range.stop_col,
@@ -120,7 +120,7 @@ print_token :: proc(t: Token) {
 ///////////////////////////////////////////////////////////////
 
 @private
-buffer_to_str ::proc(tok: ^Tokenizer) -> string {
+buffer_to_string ::proc(tok: ^Tokenizer) -> string {
     str, _ := utf8.runes_to_string(tok.buffer[:], tok.allocator)
     clear(&tok.buffer)
     return str
@@ -147,59 +147,59 @@ is_id_start :: proc(r: rune) -> bool {
 }
 
 @private
-is_num :: proc(r: rune) -> bool {
+is_digit :: proc(r: rune) -> bool {
     return r >= '0' && r <= '9'
 }
 
 @private
 is_id_main :: proc(r: rune) -> bool {
-    return is_id_start(r) || is_num(r)
+    return is_id_start(r) || is_digit(r)
 }
 
 @private
-snap_pos :: proc(tok: ^Tokenizer) {
-    tok.snap_row, tok.snap_col = tok.curr_row, tok.curr_col
+mark_token_start :: proc(tok: ^Tokenizer) {
+    tok.snap_row, tok.snap_col = tok.current_row, tok.current_col
 }
 
 @private
 peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
-    if !tok.has_ahead {
-        tok.ahead, _, tok.ahead_error = io.read_rune(tok.stream)
-        tok.has_ahead = true
+    if !tok.has_lookahead {
+        tok.lookahead, _, tok.lookahead_error = io.read_rune(tok.stream)
+        tok.has_lookahead = true
     }
-    return tok.ahead, tok.ahead_error
+    return tok.lookahead, tok.lookahead_error
 }
 
 @private
 next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     r: rune
     err: io.Error
-    if tok.has_ahead {
-        r, err = tok.ahead, tok.ahead_error
-        tok.has_ahead = false
+    if tok.has_lookahead {
+        r, err = tok.lookahead, tok.lookahead_error
+        tok.has_lookahead = false
     } else {
         r, _, err = io.read_rune(tok.stream)
     }
 
     if r == '\n' {
-        tok.curr_row += 1
-        tok.curr_col = 1
+        tok.current_row += 1
+        tok.current_col = 1
     } else {
-        tok.curr_col += 1
+        tok.current_col += 1
     }
     return r, err
 }
 
 @private
-register_token :: proc(tok: ^Tokenizer, kind: Token_Kind, val: string) -> Token {
+make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
     return Token{
         kind = kind,
-        val = val,
+        value = value,
         range = Range{
             start_row = tok.snap_row,
             start_col = tok.snap_col,
-            stop_row = tok.curr_row,
-            stop_col = tok.curr_col,
+            stop_row = tok.current_row,
+            stop_col = tok.current_col,
         }
     }
 }
@@ -207,7 +207,7 @@ register_token :: proc(tok: ^Tokenizer, kind: Token_Kind, val: string) -> Token 
 ///////////////////////////////////////////////////////////////
 
 @private
-tok_divide :: proc(tok: ^Tokenizer) -> bool {
+scan_slash :: proc(tok: ^Tokenizer) -> bool {
     next_rune(tok)
 
     r, err := peek_rune(tok)
@@ -221,20 +221,20 @@ tok_divide :: proc(tok: ^Tokenizer) -> bool {
 }
 
 @private
-tok_string :: proc(tok: ^Tokenizer) -> Token {
+scan_string :: proc(tok: ^Tokenizer) -> Token {
     in_backslash := false
     for {
         r, err := peek_rune(tok)
         if err != nil {
             tok.in_error = true
-            return register_token(tok, .Error, buffer_to_str(tok))
+            return make_token(tok, .Error, buffer_to_string(tok))
         } else if in_backslash {
             in_backslash = false
         } else if r == '\\' {
             in_backslash = true
         } else if r == '"' {
             next_rune(tok)
-            return register_token(tok, .Str, buffer_to_str(tok))
+            return make_token(tok, .Str, buffer_to_string(tok))
         }
         next_rune(tok)
         append(&tok.buffer, r)
@@ -242,25 +242,25 @@ tok_string :: proc(tok: ^Tokenizer) -> Token {
 }
 
 @private
-tok_number :: proc(tok: ^Tokenizer) -> Token {
+scan_number :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil || is_boundary(r) { break }
         next_rune(tok)
         append(&tok.buffer, r)
 
-        if !is_num(r) {
+        if !is_digit(r) {
             tok.in_error = true
             break
         }
     }
-    str := buffer_to_str(tok)
-    if tok.in_error { return register_token(tok, .Error, str) }
-    return register_token(tok, .Int, str)
+    str := buffer_to_string(tok)
+    if tok.in_error { return make_token(tok, .Error, str) }
+    return make_token(tok, .Int, str)
 }
 
 @private
-tok_id_like :: proc(tok: ^Tokenizer) -> Token {
+scan_identifier_or_keyword :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil || is_boundary(r) { break }
@@ -272,33 +272,33 @@ tok_id_like :: proc(tok: ^Tokenizer) -> Token {
             break
         }
     }
-    str := buffer_to_str(tok)
-    if tok.in_error { return register_token(tok, .Error, str) }
+    str := buffer_to_string(tok)
+    if tok.in_error { return make_token(tok, .Error, str) }
     switch str {
-    case "def"  : return register_token(tok, .Def, str)
-    case "decl" : return register_token(tok, .Decl, str)
-    case "true" : return register_token(tok, .True, str)
-    case "false": return register_token(tok, .False, str)
-    case        : return register_token(tok, .Identifier, str)
+    case "def"  : return make_token(tok, .Def, str)
+    case "decl" : return make_token(tok, .Decl, str)
+    case "true" : return make_token(tok, .True, str)
+    case "false": return make_token(tok, .False, str)
+    case        : return make_token(tok, .Identifier, str)
     }
 }
 
 @private
-tok_boundary :: proc(tok: ^Tokenizer) -> Token {
+scan_boundary :: proc(tok: ^Tokenizer) -> Token {
     r, _ := next_rune(tok)
     switch r {
-    case '(': return register_token(tok, .Left_Paren, "(")
-    case ')': return register_token(tok, .Right_Paren, ")")
-    case ',': return register_token(tok, .Comma, ",")
-    case ':': return register_token(tok, .Colon, ":")
-    case ';': return register_token(tok, .Semicolon, ";")
-    case '+': return register_token(tok, .Plus, "+")
-    case '-': return register_token(tok, .Minus, "-")
-    case '*': return register_token(tok, .Multiply, "*")
-    case '/': return register_token(tok, .Divide, "/")
-    case '%': return register_token(tok, .Modulo, "%")
-    case '^': return register_token(tok, .Power, "^")
-    case '=': return register_token(tok, .Equal, "=")
+    case '(': return make_token(tok, .Left_Paren, "(")
+    case ')': return make_token(tok, .Right_Paren, ")")
+    case ',': return make_token(tok, .Comma, ",")
+    case ':': return make_token(tok, .Colon, ":")
+    case ';': return make_token(tok, .Semicolon, ";")
+    case '+': return make_token(tok, .Plus, "+")
+    case '-': return make_token(tok, .Minus, "-")
+    case '*': return make_token(tok, .Multiply, "*")
+    case '/': return make_token(tok, .Divide, "/")
+    case '%': return make_token(tok, .Modulo, "%")
+    case '^': return make_token(tok, .Power, "^")
+    case '=': return make_token(tok, .Equal, "=")
     case '!':
         rr, err := next_rune(tok)
         if err != nil {
@@ -307,26 +307,26 @@ tok_boundary :: proc(tok: ^Tokenizer) -> Token {
             append(&tok.buffer, r)
             append(&tok.buffer, rr)
         } else {
-            return register_token(tok, .Not_Equal, "!=")
+            return make_token(tok, .Not_Equal, "!=")
         }
     case '<':
         rr, err := peek_rune(tok)
         if err == nil && rr == '=' {
             next_rune(tok)
-            return register_token(tok, .Less_Than_Or_Equal, "<=")
+            return make_token(tok, .Less_Than_Or_Equal, "<=")
         }
-        return register_token(tok, .Less_Than, "<")
+        return make_token(tok, .Less_Than, "<")
     case '>':
         rr, err := peek_rune(tok)
         if err == nil && rr == '=' {
             next_rune(tok)
-            return register_token(tok, .Greater_Than_Or_Equal, ">=")
+            return make_token(tok, .Greater_Than_Or_Equal, ">=")
         }
-        return register_token(tok, .Greater_Than, ">")
+        return make_token(tok, .Greater_Than, ">")
     case:
         append(&tok.buffer, r)
     }
 
     tok.in_error = true
-    return register_token(tok, .Error, buffer_to_str(tok))
+    return make_token(tok, .Error, buffer_to_string(tok))
 }
