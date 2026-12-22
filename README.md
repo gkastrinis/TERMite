@@ -6,7 +6,4 @@
   </picture>
 </p>
 
-# TERMite
-
-TERMite is a logic language project with a tokenizer and parser for expressions
-and rule definitions.
+An experimental Datalog engine. Currently, at the stage of tokenizer/parser.
