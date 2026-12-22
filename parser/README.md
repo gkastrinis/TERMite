@@ -1,8 +1,10 @@
 # Parser
 
-This package parses expressions and rule definitions using tokens from the
-`tokenizer` package. `parse_expr` parses one expression into an `Expr` tree.
-`parse` reads a program made of rule definitions and stores them in `Parser`.
+The parser reads tokens from the `tokenizer` package. `parse` processes relation
+declarations and rule definitions and returns a `Program` containing a
+`relations` map and a `rules` array. `Parser` holds the state used while parsing.
+
+`parse_expr` parses one expression into an `Expr` tree.
 An expression has a `kind`, an operator or value in `op`, and child expressions
 in `args`.
 
@@ -34,6 +36,7 @@ Unary_Expr     = "-", Unary_Expr | Power_Expr ;
 Power_Expr     = Primary, [ "^", Unary_Expr ] ;
 Primary        = "(", Expr, ")"
                | Lookup
+               | "true" | "false"
                | Integer
                | String
                | Identifier ;
@@ -44,31 +47,34 @@ Compare_Op     = "=" | "!=" | "<" | "<=" | ">" | ">=" ;
 In this language, `;` means OR and `,` means AND. Unparenthesized lookup
 arguments parse at arithmetic precedence, with commas separating arguments.
 Parentheses can enclose a full expression. Nested lookups are currently
-disallowed, including inside parentheses. `true` and `false` are recognized by
-the tokenizer, but are not currently accepted as expressions by the parser.
+disallowed, including inside parentheses. `true` and `false` parse as atoms
+named `$true` and `$false`.
 
 The parser flattens repeated same-kind AND and OR operators into one expression
 node with multiple `args`. Precedence and parentheses preserve nested groups.
 
-## Rule definitions
-
-The program parser currently accepts definitions in this form:
+## Relation declarations and rules
 
 ```text
-Program       = { Rule } ;
+Program       = { Declaration | Rule } ;
+Declaration   = "decl", Identifier, "(", [ Field, { ",", Field } ], ")" ;
+Field         = Identifier, ":", Identifier ;
 Rule          = "def", Atom, { ",", Atom }, ":", Expr ;
-Atom          = Identifier, "(", [ Arithmetic_Expr, { ",", Arithmetic_Expr } ], ")" ;
+Atom          = Lookup ;
 ```
 
-For example:
+A declaration gives each field a name and a type. A rule head can introduce
+a relation without a prior declaration.
 
 ```text
-def parent(x, y), ancestor(x, z) : parent(x, y), ancestor(y, z)
+decl parent(person:Str, child:Str)
+def grandparent(x, z): parent(x, y), parent(y, z)
 ```
 
-`decl` is tokenized, but declaration parsing is not implemented. Syntax errors
-currently use assertions or panics, and chained comparisons or trailing input
-are not yet reported as structured parse errors. `parse_expr` parses one
-expression; it does not expose a full-input validation result.
+## Diagnostics
+
+For chained comparisons such as `x < y < z`, the parser prints a diagnostic
+and returns an `.Error` expression. Some syntax errors still trigger assertions
+or panics. `parse_expr` does not check whether it consumed the entire input.
 
 `print_expr` and `print_program` are debug-oriented colored printers.
