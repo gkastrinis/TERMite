@@ -6,4 +6,5 @@
   </picture>
 </p>
 
-An experimental Datalog engine. Currently, at the stage of tokenizer/parser.
+An experimental Datalog engine.
+Currently, at the stage of the compiler.
