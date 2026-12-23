@@ -33,13 +33,14 @@ Rule :: struct {
     id: u16,
     head: [dynamic]Expr,
     body: Expr,
+    original_id: u16,
 }
 
 Program :: struct {
     allocator: mem.Allocator,
-    next_temp_id: u16,
     relations: map[string]Relation,
     rules: [dynamic]Rule,
+    next_temp_id: u16,
 }
 
 make_expr :: proc {
@@ -208,7 +209,7 @@ print_rule :: proc(rule: Rule) {
 
     lines := strings.split_lines(strings.to_string(buf))
     defer delete(lines)
-    label := fmt.aprintf("#%v", rule.id)
+    label := rule.original_id != 0 ? fmt.aprintf("#%v (#%v)", rule.id, rule.original_id) : fmt.aprintf("#%v", rule.id)
     defer delete(label)
     width := len(label) + 2
     for line in lines { width = max(width, rule_line_width(line)) }

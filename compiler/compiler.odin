@@ -13,6 +13,7 @@ Rule :: parser.Rule
 Relation :: parser.Relation
 
 normalize :: proc(program: ^Program) {
+    rule_id: u16 = 1
     new_rules := make([dynamic]Rule, 0, len(program.rules), program.allocator)
     for rule in program.rules {
         normalized_body := normalize_expr(program, rule.body)
@@ -25,10 +26,21 @@ normalize :: proc(program: ^Program) {
             append(&head, normalized.expr)
             append(&extra, ..normalized.extra[:])
         }
-
         body := conjoin_extra(program, &normalized_body.expr, normalized_body.extra)
         body = conjoin_extra(program, &body, extra)
-        append(&new_rules, Rule{id = rule.id, head = head, body = body})
+
+        bodies: [dynamic]Expr
+        if body.kind == .Or {
+            bodies = body.args
+        } else {
+            bodies = make([dynamic]Expr, 0, 0, program.allocator)
+            append(&bodies, body)
+        }
+        for alternative in bodies {
+            r := Rule{id = rule_id, head = head, body = alternative, original_id = rule.id}
+            append(&new_rules, r)
+            rule_id += 1
+        }
     }
     program.rules = new_rules
 }
