@@ -5,9 +5,7 @@ import "core:fmt"
 import "core:mem"
 import "core:unicode/utf8"
 
-import terminal "../terminal"
-
-clr :: terminal
+import theme "../theme"
 
 Token_Kind :: enum {
     Error, End_Of_File,
@@ -106,14 +104,14 @@ next_token :: proc(tok: ^Tokenizer) -> Token {
 print_token :: proc(t: Token) {
     fmt.printf(
         "%v%v %v<%v>%v %v:%v-%v:%v%v",
-        clr.TOKEN_KIND,
+        theme.TOKEN_KIND,
         t.kind,
-        clr.TOKEN_VALUE,
+        theme.TOKEN_VALUE,
         t.value,
-        clr.RESET,
-        clr.LOCATION,
+        theme.RESET,
+        theme.LOCATION,
         t.range.start_row, t.range.start_col, t.range.stop_row, t.range.stop_col,
-        clr.RESET,
+        theme.RESET,
     )
 }
 

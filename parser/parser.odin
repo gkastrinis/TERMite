@@ -7,9 +7,7 @@ import "core:os"
 import "core:strings"
 
 import tokenizer "../tokenizer"
-import terminal "../terminal"
-
-clr :: terminal
+import theme "../theme"
 
 @private
 Token :: tokenizer.Token
@@ -77,10 +75,10 @@ parse :: proc(parser: ^Parser) -> Program {
         } else if t.kind == TK.Def {
             parse_rule(parser, &program)
         } else if t.kind == TK.Error {
-            fmt.printf("%v%v %v<%v> %v", t.value, clr.RESET, clr.ERROR, t.kind, clr.RESET)
+            fmt.printf("%v%v %v<%v> %v", t.value, theme.RESET, theme.ERROR, t.kind, theme.RESET)
             break
         } else {
-            fmt.printf("%v%v %v<%v> %v", t.value, clr.RESET, clr.LOCATION, t.kind, clr.RESET)
+            fmt.printf("%v%v %v<%v> %v", t.value, theme.RESET, theme.LOCATION, t.kind, theme.RESET)
             panic("waaat")
         }
     }
@@ -301,14 +299,14 @@ parse_expr_with_precedence :: proc(parser: ^Parser, min_prec: int, mode: Operand
 @private
 report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
     fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
-        clr.FILE,
+        theme.FILE,
         parser.source.name,
-        clr.LOCATION,
+        theme.LOCATION,
         t.range.start_row,
         t.range.start_col,
-        clr.RESET,
-        clr.ERROR_LABEL,
-        clr.RESET,
+        theme.RESET,
+        theme.ERROR_LABEL,
+        theme.RESET,
         msg)
 
     start, stop := int(t.range.start_col-1), int(t.range.stop_col-1)
@@ -324,16 +322,16 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
     }
 
     line := parser.source.lines[row]
-    fmt.printf("%v%v%v%v%v\n", line[0:start], clr.ERROR, line[start:stop], clr.RESET, line[stop:])
+    fmt.printf("%v%v%v%v%v\n", line[0:start], theme.ERROR, line[start:stop], theme.RESET, line[stop:])
 
     for i in 0..< space_stop { fmt.print(' ') }
-    fmt.print(clr.ERROR)
+    fmt.print(theme.ERROR)
     for i in space_stop..<start { fmt.print('~') }
     for i in start..<stop { fmt.print('^') }
-    fmt.print(clr.RESET)
+    fmt.print(theme.RESET)
     fmt.println()
 
-    if hint != "" { fmt.printf("%v%v%v\n", clr.HINT, hint, clr.RESET) }
+    if hint != "" { fmt.printf("%v%v%v\n", theme.HINT, hint, theme.RESET) }
 
     return err
 }

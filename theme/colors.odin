@@ -1,4 +1,4 @@
-package termite_terminal
+package theme
 
 // Named ANSI styles shared by terminal output across packages.
 RESET :: "\x1b[0m"
