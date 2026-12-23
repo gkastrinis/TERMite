@@ -26,8 +26,8 @@ normalize :: proc(program: ^Program) {
             append(&extra, ..normalized.extra[:])
         }
 
-        body := merge_normalized(program, &normalized_body.expr, normalized_body.extra)
-        body = merge_normalized(program, &body, extra)
+        body := conjoin_extra(program, &normalized_body.expr, normalized_body.extra)
+        body = conjoin_extra(program, &body, extra)
         append(&new_rules, Rule{id = rule.id, head = head, body = body})
     }
     program.rules = new_rules
@@ -45,31 +45,77 @@ make_normalized_expr :: proc(program: ^Program, expr: Expr) -> Normalized_Expr {
     return Normalized_Expr{expr = expr, extra = extra}
 }
 
+distribute_and_over_or :: proc(program: ^Program, conjunction: Expr) -> Expr {
+    assert(conjunction.kind == .And)
+
+    disjunctions := make([dynamic]Expr, 0, 0, program.allocator)
+    terms := make([dynamic]Expr, 0, 0, program.allocator)
+    base_term := parser.make_expr(program.allocator, .And, ",")
+    for arg in conjunction.args {
+        if arg.kind == .Or { append(&disjunctions, arg) }
+        else { append(&base_term.args, arg) }
+    }
+    append(&terms, base_term)
+
+    if len(disjunctions) == 0 { return conjunction }
+
+    for disjunction in disjunctions {
+        expanded_terms := make([dynamic]Expr, 0, 0, program.allocator)
+        for alternative in disjunction.args {
+            for term in terms {
+                expanded_term := parser.make_expr(program.allocator, .And, ",")
+                for conjunct in term.args {
+                    append(&expanded_term.args, conjunct)
+                }
+                append_to_group(&expanded_term, alternative)
+                append(&expanded_terms, expanded_term)
+            }
+        }
+        terms = expanded_terms
+    }
+
+    result := parser.make_expr(program.allocator, .Or, ";")
+    append(&result.args, ..terms[:])
+    return result
+}
+
+@private
+append_to_group :: proc(group: ^Expr, child: Expr) {
+    assert(group.kind == .And || group.kind == .Or)
+    if child.kind == group.kind {
+        append(&group.args, ..child.args[:])
+    } else {
+        append(&group.args, child)
+    }
+}
+
 @private
 normalize_expr :: proc(program: ^Program, e: Expr) -> Normalized_Expr {
     if is_normalized(e) { return Normalized_Expr{expr = e} }
 
     #partial switch e.kind {
     case .Or:
-        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .Or, ";"))
+        result := make_normalized_expr(program, parser.make_expr(program.allocator, .Or, ";"))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
-            final := merge_normalized(program, &normalized.expr, normalized.extra)
-            append(&result.expr.args, final)
+            final := conjoin_extra(program, &normalized.expr, normalized.extra)
+            append_to_group(&result.expr, final)
         }
         return result
 
     case .And:
-        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .And, ","))
+        result := make_normalized_expr(program, parser.make_expr(program.allocator, .And, ","))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
-            append(&result.expr.args, normalized.expr)
+            append_to_group(&result.expr, normalized.expr)
             append(&result.expr.args, ..normalized.extra[:])
         }
-        return result
+        assert(len(result.extra) == 0)
+        dnf := distribute_and_over_or(program, result.expr)
+        return make_normalized_expr(program, dnf)
 
     case .Atom:
-        result := make_normalized_expr(program, expr = parser.make_expr(program.allocator, .Atom, e.op))
+        result := make_normalized_expr(program, parser.make_expr(program.allocator, .Atom, e.op))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
             append(&result.expr.args, normalized.expr)
@@ -78,7 +124,7 @@ normalize_expr :: proc(program: ^Program, e: Expr) -> Normalized_Expr {
         return result
 
     case .Binary, .Unary:
-        result := make_normalized_expr(program, expr = Expr{})
+        result := make_normalized_expr(program, Expr{})
         e2 := parser.make_expr(program.allocator, .Atom, e.op)
         for arg in e.args {
             normalized := normalize_expr(program, arg)
@@ -97,7 +143,7 @@ normalize_expr :: proc(program: ^Program, e: Expr) -> Normalized_Expr {
 }
 
 @private
-merge_normalized :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> Expr {
+conjoin_extra :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> Expr {
     if len(extra) == 0 { return e^ }
 
     #partial switch e.kind {
@@ -105,7 +151,13 @@ merge_normalized :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> E
         append(&e.args, ..extra[:])
         return e^
 
-    case .Atom, .Or:
+    case .Or:
+        for &arg in e.args {
+            arg = conjoin_extra(program, &arg, extra)
+        }
+        return e^
+
+    case .Atom:
         e2 := parser.make_expr(program.allocator, .And, ",", e^)
         append(&e2.args, ..extra[:])
         return e2
@@ -118,9 +170,11 @@ merge_normalized :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> E
 @private
 is_normalized :: proc(e: Expr) -> bool {
     #partial switch e.kind {
+    case .And, .Or:
+        return false
     case .Var, .Int, .Str:
         return true
-    case .Atom, .And, .Or:
+    case .Atom:
         for arg in e.args {
             if !is_normalized(arg) { return false }
         }

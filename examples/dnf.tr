@@ -1,0 +1,35 @@
+def base(x, y): x=1, y=2
+def foo(x, y): (x=1, y=2); (x=2, y=3)
+def bar(x, y, z): x = 1, (y = 2 ; y = 3), (z=10 ; z=20)
+def baz(x, y, z): x = 1, ((y = 2, z = 200) ; (y = 3, z=300))
+
+// Both groupings should flatten to four atoms or four alternatives.
+def nested_and(x, y, z, w): (x=1, y=2), (z=3, w=4)
+def nested_or(x): (x=1; x=2); (x=3; x=4)
+
+// Distribution inside an alternative should produce one flat union of three terms.
+def inner_union(x, y): (x=1, (y=2; y=3)); (x=4, y=5)
+
+// Keep the shared conjunct in both terms, including the single-atom alternative.
+def mixed_terms(x, y): x=1, ((y=2, x<y); y=3)
+
+// No shared conjuncts. Expect six terms with two atoms each.
+def product(x, y): (x=1; x=2), (y=3; y=4; y=5)
+
+// Both groups contain conjunctions. Expect four terms with four atoms each.
+def paired_terms(x, y, z, w): ((x=1, y=2); (x=3, y=4)), ((z=5, w=6); (z=7, w=8))
+
+// Distribution at two depths should yield four flat terms.
+def nested_product(x, y, z): (x=1; x=2), (y=3, (z=4; z=5))
+
+// conjoin_extra must keep the generated atom inside the first alternative.
+def atom_extra(x): x=1+2; x=4
+
+// Only the first alternative needs the addition.
+def local_extra(x, y): (x=1, y=x+1); (x=2, y=0)
+
+// The addition belongs in both terms.
+def shared_extra(x, y): (x=1; x=2), y=x+1
+
+// Both alternatives should include the addition from the head.
+def head_extra(x+1): x=1; x=2

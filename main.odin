@@ -25,9 +25,10 @@ main :: proc() {
     p := parser.init(source, context.allocator)
     program := parser.parse(&p)
     // parser.print_program(&program)
+    // fmt.println("-----------")
     compiler.normalize(&program)
     parser.print_program(&program)
-    fmt.println("-----------")
-    compiler.infer_types(&program)
-    parser.print_program(&program)
+    // fmt.println("-----------")
+    // compiler.infer_types(&program)
+    // parser.print_program(&program)
 }

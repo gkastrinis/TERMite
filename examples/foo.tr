@@ -2,27 +2,18 @@
 // decl ancestor(from:Person, to:Person)
 // property/relationship equiv-class
 
-decl parent(person:Str, child:Str)
-
-def ancestor(x, y):
-    parent(x, y)
-
-def ancestor(x, y), grandparent(x, z, y):
-    ancestor(x, z),
-    parent (z, y)
 
 // def ancestor(to=y, from=x): ...
 //type Var(name:Str)
 //decl Var.type(t:Str)
 
+// def var_point_to(from, to): _MOVE(from, to)
 
-def var_point_to(from, to): _MOVE(from, to)
+//def parent("Alice B", "Bo\"b C"): true
 
-def parent("Alice B", "Bo\"b C"): true
+//def foo(1, 2): true
 
-def foo(1, 2): true
 
-def foo(x, y): ((x=1, y=2); (x=2, y=3))
 //def foo (x, y): {(1, 2), (2, 3)}
 
 // foo = (x, y): {(1, 2), (2, 3)}
@@ -43,3 +34,5 @@ def foo(x, y): ((x=1, y=2); (x=2, y=3))
 //(x, y) : {(1, 2); (2, 3)}
 //(x, y) : [(1, 2), (2, 3)]
 //((x, y), (x, z, y)) : ancestor(x, z), parent(z, y)
+
+def foo(x, y): x = 1, y = x + 1
