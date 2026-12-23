@@ -216,9 +216,7 @@ print_rule :: proc(rule: Rule) {
     bar := strings.repeat("─", width + 2)
     defer delete(bar)
     remaining := width - len(label)
-    left := remaining / 2
-    right := remaining - left
-    fmt.printf("┌%s %v%s%v %s┐\n", bar[:left * len("─")], clr.RULE_ID, label, clr.RESET, bar[:right * len("─")])
+    fmt.printf("┌ %v%s%v %s┐\n", clr.RULE_ID, label, clr.RESET, bar[:remaining * len("─")])
     for line in lines {
         fmt.printf("│ %s%*s │\n", line, width - rule_line_width(line), "")
     }

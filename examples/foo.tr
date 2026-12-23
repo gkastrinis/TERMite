@@ -16,7 +16,7 @@ def ancestor(x, y), grandparent(x, z, y):
 //decl Var.type(t:Str)
 
 
-// def var_point_to(from, to): _MOVE(from, to)
+def var_point_to(from, to): _MOVE(from, to)
 
 def parent("Alice B", "Bo\"b C"): true
 

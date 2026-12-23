@@ -79,11 +79,18 @@ visit_expr :: proc(program: ^Program, e: Expr, expr2type: ^map[Type_Key]string) 
 
         } else if !is_builtin_true_false(e.op) {
             rel, ok := program.relations[e.op]
-            if !ok { fmt.println(e.op) }
-            if !ok { return }
-            assert(ok)
-            for arg, i in e.args {
-                expr2type[type_key(arg)] = rel.types[i]
+            if !ok {
+                rel.name = e.op
+                rel.arity = u8(len(e.args))
+                for arg, i in e.args {
+                    append(&rel.fields, "")
+                    append(&rel.types, expr2type[type_key(arg)])
+                }
+                update_relation(program, rel)
+            } else {
+                for arg, i in e.args {
+                    expr2type[type_key(arg)] = rel.types[i]
+                }
             }
         }
     case .Int:
