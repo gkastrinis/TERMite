@@ -40,7 +40,6 @@ Program :: struct {
     allocator: mem.Allocator,
     relations: map[string]Relation,
     rules: [dynamic]Rule,
-    next_temp_id: u16,
 }
 
 make_expr :: proc {
@@ -87,7 +86,7 @@ to_expr_kind :: proc(t: Token) -> Expr_Kind {
     }
 }
 
-print_program :: proc(program: ^Program) {
+print_program :: proc(program: Program) {
     for _, rel in program.relations {
         print_relation(rel)
     }

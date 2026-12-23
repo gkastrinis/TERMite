@@ -67,7 +67,6 @@ parse :: proc(parser: ^Parser) -> Program {
         allocator = parser.allocator,
         relations = make(map[string]Relation, parser.allocator),
         rules = make([dynamic]Rule, 0, 4, parser.allocator),
-        next_temp_id = 1,
     }
     for {
         t := next_token(parser)

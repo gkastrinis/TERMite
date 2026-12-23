@@ -9,16 +9,16 @@ t_Str :: "Str"
 
 // NOTE: should run after normalization. Verify it? Require it?
 // Expr should only be And/Or/Atom/Literal/Var
-infer_types :: proc(program: ^Program) {
-    for rule in program.rules {
+infer_types :: proc(c: ^Compiler) {
+    for rule in c.program.rules {
         expr2type := make(map[Type_Key]string)
         defer delete(expr2type)
         for atom in rule.head {
             assert(atom.kind == .Atom)
-            visit_expr(program, atom, &expr2type)
+            visit_expr(c, atom, &expr2type)
 
         }
-        visit_expr(program, rule.body, &expr2type)
+        visit_expr(c, rule.body, &expr2type)
 
         for atom in rule.head {
             rel := Relation{name=atom.op, arity=u8(len(atom.args))}
@@ -26,16 +26,16 @@ infer_types :: proc(program: ^Program) {
                 append(&rel.fields, "")
                 append(&rel.types, expr2type[type_key(arg)])
             }
-            update_relation(program, rel)
+            update_relation(c, rel)
         }
     }
 }
 
 @private
-update_relation :: proc(program: ^Program, rel: Relation) {
-    prev, ok := program.relations[rel.name]
+update_relation :: proc(c: ^Compiler, rel: Relation) {
+    prev, ok := c.program.relations[rel.name]
     if !ok {
-        program.relations[rel.name] = rel
+        c.program.relations[rel.name] = rel
         return
     }
     if prev.arity != rel.arity {
@@ -48,19 +48,19 @@ update_relation :: proc(program: ^Program, rel: Relation) {
         }
         rel.types[i] = merge_types(rel.types[i], prev.types[i])
     }
-    program.relations[rel.name] = rel
+    c.program.relations[rel.name] = rel
 }
 
 @private
-visit_expr :: proc(program: ^Program, e: Expr, expr2type: ^map[Type_Key]string) {
+visit_expr :: proc(c: ^Compiler, e: Expr, expr2type: ^map[Type_Key]string) {
     #partial switch e.kind {
     case .And, .Or:
         for arg in e.args {
-            visit_expr(program, arg, expr2type)
+            visit_expr(c, arg, expr2type)
         }
     case .Atom:
         for arg, i in e.args {
-            visit_expr(program, arg, expr2type)
+            visit_expr(c, arg, expr2type)
         }
         if is_builtin_arithmetic(e.op) {
             t0, ok0 := expr2type[type_key(e.args[0])]
@@ -78,7 +78,7 @@ visit_expr :: proc(program: ^Program, e: Expr, expr2type: ^map[Type_Key]string) 
             expr2type[type_key(e.args[1])] = t2
 
         } else if !is_builtin_true_false(e.op) {
-            rel, ok := program.relations[e.op]
+            rel, ok := c.program.relations[e.op]
             if !ok {
                 rel.name = e.op
                 rel.arity = u8(len(e.args))
@@ -86,7 +86,7 @@ visit_expr :: proc(program: ^Program, e: Expr, expr2type: ^map[Type_Key]string) 
                     append(&rel.fields, "")
                     append(&rel.types, expr2type[type_key(arg)])
                 }
-                update_relation(program, rel)
+                update_relation(c, rel)
             } else {
                 for arg, i in e.args {
                     expr2type[type_key(arg)] = rel.types[i]
