@@ -115,6 +115,21 @@ normalize_expr :: proc(program: ^Program, e: Expr) -> Normalized_Expr {
         return make_normalized_expr(program, dnf)
 
     case .Atom:
+        if e.op == "=" {
+            assert(len(e.args) == 2)
+            lhs, rhs := e.args[0], e.args[1]
+            if lhs.kind == .Binary || lhs.kind == .Unary {
+                lhs, rhs = rhs, lhs
+            }
+
+            if lhs.kind == .Var && (rhs.kind == .Binary || rhs.kind == .Unary) {
+                atom := parser.make_expr(program.allocator, .Atom, rhs.op)
+                append(&atom.args, ..rhs.args[:])
+                append(&atom.args, lhs)
+                return normalize_expr(program, atom)
+            }
+        }
+
         result := make_normalized_expr(program, parser.make_expr(program.allocator, .Atom, e.op))
         for arg in e.args {
             normalized := normalize_expr(program, arg)
@@ -168,6 +183,14 @@ conjoin_extra :: proc(program: ^Program, e: ^Expr, extra: [dynamic]Expr) -> Expr
 }
 
 @private
+args_normalized :: proc(e: Expr) -> bool {
+    for arg in e.args {
+        if !is_normalized(arg) { return false }
+    }
+    return true
+}
+
+@private
 is_normalized :: proc(e: Expr) -> bool {
     #partial switch e.kind {
     case .And, .Or:
@@ -175,10 +198,7 @@ is_normalized :: proc(e: Expr) -> bool {
     case .Var, .Int, .Str:
         return true
     case .Atom:
-        for arg in e.args {
-            if !is_normalized(arg) { return false }
-        }
-        return true
+        return args_normalized(e)
     case .Binary, .Unary:
         return false
     }
