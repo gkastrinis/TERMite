@@ -16,6 +16,29 @@ Compiler :: struct {
     program: Program,
     original_rules: [dynamic]Rule,
     next_temp_id: u16,
+    debug: bool,
+}
+
+@private
+Pass :: struct {
+    name: string,
+    run: proc(c: ^Compiler),
+}
+
+@private
+passes := [?]Pass{
+    {"Normalize", normalize},
+    {"Type inference", infer_types},
+}
+
+compile :: proc(c: ^Compiler) {
+    for pass in passes {
+        pass.run(c)
+        if c.debug {
+            fmt.println(pass.name)
+            parser.print_program(c.program)
+        }
+    }
 }
 
 normalize :: proc(c: ^Compiler) {

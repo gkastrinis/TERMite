@@ -23,10 +23,10 @@ main :: proc() {
     // stream := os.to_stream(os.stdin)
 
     p := parser.init(source, context.allocator)
-    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1}
+    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1, debug = true}
 
-    parser.print_program(c.program)
-    compiler.normalize(&c)
-    parser.print_program(c.program)
-    // compiler.infer_types(&c)
+    compiler.compile(&c)
+    if !c.debug {
+        parser.print_program(c.program)
+    }
 }
