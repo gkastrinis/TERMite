@@ -34,6 +34,7 @@ test_tokens :: proc(t: ^testing.T) {
     inputs[`/`] = "Divide:/||"
     inputs[`"1" "" "asfds//by\"\\\xe"`] =
         `Str:1||Str:||Str:asfds//by\"\\\xe||`
+    inputs[`foo"bar"123""def"x"`] = "Identifier:foo||Str:bar||Int:123||Str:||Def:def||Str:x||"
     inputs[`123+foo`] = "Int:123||Plus:+||Identifier:foo||"
     inputs[`123 67889 0`] = "Int:123||Int:67889||Int:0||"
     inputs[`xyz`] = "Identifier:xyz||"

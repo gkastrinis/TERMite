@@ -18,6 +18,9 @@ Identifiers and integers use ASCII characters. Keywords are recognized only
 when the complete identifier matches: `false` is a keyword, while `false123` is
 an identifier.
 
+A double quote starts a string even immediately after a word or number.
+For example, `foo"bar"123` produces an identifier, a string and an integer.
+
 A string token's `value` excludes the surrounding quotes and retains its escape
 characters. The backslash only controls whether the next quote closes the
 string; escape sequences are not decoded.
@@ -29,8 +32,11 @@ call resumes after the offending input. A lone `!` consumes only itself, so
 `!def` yields an error followed by `Def`. An unterminated string consumes the
 remaining input and the next call returns EOF.
 
-A read error currently produces `End_Of_File`; the tokenizer does not yet
-distinguish ordinary end of input from other stream errors.
+Ordinary EOF produces `End_Of_File`. Other read failures produce one `Error`
+token with the original `io.Error` in `stream_error`. If a read fails during
+lookahead, the error replaces the incomplete token. Subsequent calls return
+`End_Of_File` without retrying the stream. Lexical errors leave `stream_error`
+unset and allow tokenization to continue.
 
 ## Parser compatibility
 

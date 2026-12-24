@@ -104,7 +104,12 @@ next_token :: proc(parser: ^Parser) -> Token {
         parser.has_lookahead = false
         return parser.lookahead
     }
-    return tokenizer.next_token(&parser.tok)
+    t := tokenizer.next_token(&parser.tok)
+    if t.stream_error != nil {
+        fmt.eprintf("%s(%d:%d) Stream read failed (%v)\n",
+            parser.source.name, t.range.start_row, t.range.start_col, t.stream_error)
+    }
+    return t
 }
 
 @private
@@ -325,6 +330,7 @@ parse_expr_with_precedence :: proc(parser: ^Parser, min_prec: int, mode: Operand
 
 @private
 report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
+    if t.stream_error != nil { return err }
     fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
         theme.FILE,
         parser.source.name,

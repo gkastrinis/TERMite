@@ -21,6 +21,7 @@ Token :: struct {
     kind: Token_Kind,
     value: string,
     range: Range,
+    stream_error: io.Error,
 }
 
 Range :: struct {
@@ -59,6 +60,19 @@ init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
 }
 
 next_token :: proc(tok: ^Tokenizer) -> Token {
+    token := scan_token(tok)
+    // A failed lookahead cannot establish the end of a word or operator.
+    // Report the failure once, then leave EOF cached for subsequent calls.
+    if tok.has_lookahead && tok.lookahead_error != nil && tok.lookahead_error != .EOF {
+        token = make_token(tok, .Error, "Stream read failed")
+        token.stream_error = tok.lookahead_error
+        tok.lookahead_error = .EOF
+    }
+    return token
+}
+
+@private
+scan_token :: proc(tok: ^Tokenizer) -> Token {
     mark_token_start(tok)
 
     for {
@@ -128,7 +142,7 @@ is_whitespace :: proc(r: rune) -> bool {
 @private
 is_boundary :: proc(r: rune) -> bool {
     switch r {
-    case '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
+    case '"', '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
         return true
     case:
         return is_whitespace(r)
@@ -166,16 +180,9 @@ peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
 
 @private
 next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
-    r: rune
-    err: io.Error
-    if tok.has_lookahead {
-        r, err = tok.lookahead, tok.lookahead_error
-        tok.has_lookahead = false
-    } else {
-        r, _, err = io.read_rune(tok.stream)
-    }
-
+    r, err := peek_rune(tok)
     if err != nil { return r, err }
+    tok.has_lookahead = false
     if r == '\n' {
         tok.current_row += 1
         tok.current_col = 1

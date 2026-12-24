@@ -38,7 +38,7 @@ emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string) 
     }
     row, col := c.row, c.col
     write_source(c, source)
-    append(&c.expected, tokenizer.Token{kind, value, {row, col, c.row, c.col}})
+    append(&c.expected, tokenizer.Token{kind = kind, value = value, range = {row, col, c.row, c.col}})
 }
 
 gen_length :: proc() -> int {
@@ -138,8 +138,8 @@ gen_sequence :: proc(c: ^Case) {
 
 needs_separator :: proc(left, right: tokenizer.Token_Kind) -> bool {
     words :: bit_set[tokenizer.Token_Kind]{.Identifier, .Int, .True, .False, .Def, .Decl}
-    // Quotes do not terminate a word. Error fragments can also start with a word.
-    if left in words { return right in words || right == .Str || right == .Error }
+    // Error fragments can also start with a word.
+    if left in words { return right in words || right == .Error }
     if left == .Divide { return right == .Divide }
     return (left == .Less_Than || left == .Greater_Than) && right == .Equal
 }
@@ -162,7 +162,7 @@ gen_separator :: proc(c: ^Case) {
 gen_error :: proc(c: ^Case) {
     switch rand.int_max(4) {
     case 0: emit(c, .Error, pick({"@", "$", "λ", "🐜", "."}))
-    case 1: emit(c, .Error, strings.concatenate({word(false), pick({"@", "$", "λ", "\""})}))
+    case 1: emit(c, .Error, strings.concatenate({word(false), pick({"@", "$", "λ", "."})}))
     case 2: emit(c, .Error, strings.concatenate({word(true), pick({"a", "_", ".", "x"})}))
     case 3: emit(c, .Error, "!")
     }
