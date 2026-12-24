@@ -67,6 +67,7 @@ check_arbitrary :: proc(t: ^testing.T) -> bool {
     row, col := u32(1), u32(1)
     for _ in 0..=len(data) {
         token := tokenizer.next_token(&tok)
+        if (token.kind == .Error) != (token.error_kind != .None) { break }
         r := token.range
         ordered := r.start_row > row || (r.start_row == row && r.start_col >= col)
         advanced := r.stop_row > r.start_row || (r.stop_row == r.start_row && r.stop_col > r.start_col)
@@ -74,7 +75,7 @@ check_arbitrary :: proc(t: ^testing.T) -> bool {
         if token.kind == .End_Of_File { return true }
         row, col = r.stop_row, r.stop_col
     }
-    fmt.eprintf("Invalid range or no termination for bytes %v\n", data)
+    fmt.eprintf("Invalid error kind, range or termination for bytes %v\n", data)
     testing.expect(t, false)
     return false
 }

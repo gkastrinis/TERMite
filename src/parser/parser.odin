@@ -105,7 +105,7 @@ next_token :: proc(parser: ^Parser) -> Token {
         return parser.lookahead
     }
     t := tokenizer.next_token(&parser.tok)
-    if t.stream_error != nil {
+    if t.error_kind == .Stream_Error {
         fmt.eprintf("%s(%d:%d) Stream read failed (%v)\n",
             parser.source.name, t.range.start_row, t.range.start_col, t.stream_error)
     }
@@ -330,7 +330,16 @@ parse_expr_with_precedence :: proc(parser: ^Parser, min_prec: int, mode: Operand
 
 @private
 report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
-    if t.stream_error != nil { return err }
+    message := msg
+    switch t.error_kind {
+    case .None:
+    case .Unexpected_Character: message = fmt.tprintf("Unexpected character %q", t.value)
+    case .Invalid_Identifier:   message = fmt.tprintf("Invalid identifier %q", t.value)
+    case .Invalid_Integer:      message = fmt.tprintf("Invalid integer %q", t.value)
+    case .Unterminated_String:  message = "Unterminated string literal"
+    case .Incomplete_Operator:  message = "Expected '=' after '!'"
+    case .Stream_Error:         return err // Already reported when reading the stream.
+    }
     fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
         theme.FILE,
         parser.source.name,
@@ -340,7 +349,7 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
         theme.RESET,
         theme.ERROR_LABEL,
         theme.RESET,
-        msg)
+        message)
 
     start, stop := int(t.range.start_col-1), int(t.range.stop_col-1)
 

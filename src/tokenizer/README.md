@@ -27,6 +27,18 @@ string; escape sequences are not decoded.
 
 ## Errors and end of input
 
+Check `token.kind == .Error` first, then inspect `token.error_kind`.
+All other tokens, including EOF, have `error_kind == .None`.
+
+| Error kind | Example input | Meaning |
+| --- | --- | --- |
+| `Unexpected_Character` | `@` | Cannot start a token |
+| `Invalid_Identifier` | `foo$` | Invalid character in an identifier |
+| `Invalid_Integer` | `12a` | Invalid character in an integer |
+| `Unterminated_String` | `"foo` | EOF before the closing quote |
+| `Incomplete_Operator` | `!` | Missing `=` after `!` |
+| `Stream_Error` | Failed read | Inspect `token.stream_error` for the I/O error |
+
 An invalid character or malformed token produces an `Error` token. The next
 call resumes after the offending input. A lone `!` consumes only itself, so
 `!def` yields an error followed by `Def`. An unterminated string consumes the

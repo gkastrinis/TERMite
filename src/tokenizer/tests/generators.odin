@@ -27,7 +27,7 @@ emit :: proc(c: ^Case, kind: tokenizer.Token_Kind, source: string) {
     emit_value(c, kind, source, source)
 }
 
-emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string) {
+emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, error_kind: tokenizer.Error_Kind = .None) {
     // Decide spacing only at the start of a generator, keeping sequences intact.
     if c.pending_separator {
         c.pending_separator = false
@@ -38,7 +38,10 @@ emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string) 
     }
     row, col := c.row, c.col
     write_source(c, source)
-    append(&c.expected, tokenizer.Token{kind = kind, value = value, range = {row, col, c.row, c.col}})
+    append(&c.expected, tokenizer.Token{
+        kind = kind, value = value, error_kind = error_kind,
+        range = {row, col, c.row, c.col},
+    })
 }
 
 gen_length :: proc() -> int {
@@ -159,16 +162,20 @@ gen_separator :: proc(c: ^Case) {
     }
 }
 
+emit_error :: proc(c: ^Case, kind: tokenizer.Error_Kind, source: string) {
+    emit_value(c, .Error, source, source, kind)
+}
+
 gen_error :: proc(c: ^Case) {
     switch rand.int_max(4) {
-    case 0: emit(c, .Error, pick({"@", "$", "λ", "🐜", "."}))
-    case 1: emit(c, .Error, strings.concatenate({word(false), pick({"@", "$", "λ", "."})}))
-    case 2: emit(c, .Error, strings.concatenate({word(true), pick({"a", "_", ".", "x"})}))
-    case 3: emit(c, .Error, "!")
+    case 0: emit_error(c, .Unexpected_Character, pick({"@", "$", "λ", "🐜", "."}))
+    case 1: emit_error(c, .Invalid_Identifier, strings.concatenate({word(false), pick({"@", "$", "λ", "."})}))
+    case 2: emit_error(c, .Invalid_Integer, strings.concatenate({word(true), pick({"a", "_", ".", "x"})}))
+    case 3: emit_error(c, .Incomplete_Operator, "!")
     }
 }
 
 gen_unterminated_string :: proc(c: ^Case) {
     body := strings.concatenate({string_body(), pick({"", "\\"})})
-    emit_value(c, .Error, strings.concatenate({"\"", body}), body)
+    emit_value(c, .Error, strings.concatenate({"\"", body}), body, .Unterminated_String)
 }

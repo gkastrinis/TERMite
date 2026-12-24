@@ -17,10 +17,21 @@ Token_Kind :: enum {
     Identifier, Str, Int,
 }
 
+Error_Kind :: enum {
+    None,
+    Unexpected_Character,
+    Invalid_Identifier,
+    Invalid_Integer,
+    Unterminated_String,
+    Incomplete_Operator,
+    Stream_Error,
+}
+
 Token :: struct {
     kind: Token_Kind,
     value: string,
     range: Range,
+    error_kind: Error_Kind,
     stream_error: io.Error,
 }
 
@@ -64,7 +75,7 @@ next_token :: proc(tok: ^Tokenizer) -> Token {
     // A failed lookahead cannot establish the end of a word or operator.
     // Report the failure once, then leave EOF cached for subsequent calls.
     if tok.has_lookahead && tok.lookahead_error != nil && tok.lookahead_error != .EOF {
-        token = make_token(tok, .Error, "Stream read failed")
+        token = make_error(tok, .Stream_Error, "Stream read failed")
         token.stream_error = tok.lookahead_error
         tok.lookahead_error = .EOF
     }
@@ -105,7 +116,7 @@ scan_token :: proc(tok: ^Tokenizer) -> Token {
         } else {
             next_rune(tok)
             append(&tok.buffer, r)
-            return make_token(tok, .Error, buffer_to_string(tok))
+            return make_error(tok, .Unexpected_Character, buffer_to_string(tok))
         }
     }
     unreachable()
@@ -193,6 +204,13 @@ next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
 }
 
 @private
+make_error :: proc(tok: ^Tokenizer, kind: Error_Kind, value: string) -> Token {
+    t := make_token(tok, .Error, value)
+    t.error_kind = kind
+    return t
+}
+
+@private
 make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
     return Token{
         kind = kind,
@@ -228,7 +246,7 @@ scan_string :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil {
-            return make_token(tok, .Error, buffer_to_string(tok))
+            return make_error(tok, .Unterminated_String, buffer_to_string(tok))
         } else if in_backslash {
             in_backslash = false
         } else if r == '\\' {
@@ -251,7 +269,7 @@ scan_number :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
 
         if !is_digit(r) {
-            return make_token(tok, .Error, buffer_to_string(tok))
+            return make_error(tok, .Invalid_Integer, buffer_to_string(tok))
         }
     }
     str := buffer_to_string(tok)
@@ -267,7 +285,7 @@ scan_identifier_or_keyword :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
 
         if !is_id_main(r) {
-            return make_token(tok, .Error, buffer_to_string(tok))
+            return make_error(tok, .Invalid_Identifier, buffer_to_string(tok))
         }
     }
     str := buffer_to_string(tok)
@@ -302,7 +320,7 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
             next_rune(tok)
             return make_token(tok, .Not_Equal, "!=")
         }
-        return make_token(tok, .Error, "!")
+        return make_error(tok, .Incomplete_Operator, "!")
     case '<':
         rr, err := peek_rune(tok)
         if err == nil && rr == '=' {
@@ -321,5 +339,5 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
     }
 
-    return make_token(tok, .Error, buffer_to_string(tok))
+    return make_error(tok, .Unexpected_Character, buffer_to_string(tok))
 }
