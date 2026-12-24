@@ -19,6 +19,7 @@ Token_Kind :: enum {
 
 Error_Kind :: enum {
     None,
+    Invalid_UTF8,
     Unexpected_Character,
     Invalid_Identifier,
     Invalid_Integer,
@@ -46,6 +47,8 @@ Tokenizer :: struct {
     stream: io.Stream,
     allocator: mem.Allocator,
 
+    pending: [utf8.UTF_MAX]byte,
+    pending_count: int,
     lookahead: rune,
     lookahead_error: io.Error,
     has_lookahead: bool,
@@ -89,13 +92,17 @@ scan_token :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil { return make_token(tok, .End_Of_File, "") }
+        if r == INVALID_UTF8 {
+            next_rune(tok)
+            return make_error(tok, .Invalid_UTF8, "Invalid UTF-8")
+        }
         if is_whitespace(r) {
             next_rune(tok)
             mark_token_start(tok)
             continue
         }
         if r == '/' {
-            if scan_slash(tok) { return make_token(tok, .Divide, "/") }
+            if token, emit := scan_slash(tok); emit { return token }
             mark_token_start(tok)
             continue
         }
@@ -153,7 +160,7 @@ is_whitespace :: proc(r: rune) -> bool {
 @private
 is_boundary :: proc(r: rune) -> bool {
     switch r {
-    case '"', '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
+    case INVALID_UTF8, '"', '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
         return true
     case:
         return is_whitespace(r)
@@ -180,10 +187,36 @@ mark_token_start :: proc(tok: ^Tokenizer) {
     tok.snap_row, tok.snap_col = tok.current_row, tok.current_col
 }
 
+// Outside the Unicode range so a literal U+FFFD remains valid input.
+@private
+INVALID_UTF8 :: rune(-2)
+
+@private
+read_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
+    for !utf8.full_rune(tok.pending[:tok.pending_count]) {
+        b, err := io.read_byte(tok.stream)
+        if err != nil {
+            if err != .EOF || tok.pending_count == 0 { return 0, err }
+            break // Truncated encoding at EOF.
+        }
+        tok.pending[tok.pending_count] = b
+        tok.pending_count += 1
+    }
+
+    r, width := utf8.decode_rune(tok.pending[:tok.pending_count])
+    // On malformed input the decoder consumes just the first byte.
+    if width < tok.pending_count {
+        copy(tok.pending[:], tok.pending[width:tok.pending_count])
+    }
+    tok.pending_count -= width
+    if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, nil }
+    return r, nil
+}
+
 @private
 peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     if !tok.has_lookahead {
-        tok.lookahead, _, tok.lookahead_error = io.read_rune(tok.stream)
+        tok.lookahead, tok.lookahead_error = read_rune(tok)
         tok.has_lookahead = true
     }
     return tok.lookahead, tok.lookahead_error
@@ -227,37 +260,48 @@ make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
 ///////////////////////////////////////////////////////////////
 
 @private
-scan_slash :: proc(tok: ^Tokenizer) -> bool {
+scan_slash :: proc(tok: ^Tokenizer) -> (Token, bool) {
     next_rune(tok)
 
     r, err := peek_rune(tok)
-    if err != nil || r != '/' { return true }
+    if err != nil || r != '/' { return make_token(tok, .Divide, "/"), true }
     next_rune(tok)
+    invalid := false
     for {
         r, err = next_rune(tok)
+        if r == INVALID_UTF8 { invalid = true }
         if err != nil || r == '\r' || r == '\n' { break }
     }
-    return false
+    if invalid { return make_error(tok, .Invalid_UTF8, "Invalid UTF-8 in comment"), true }
+    return {}, false
 }
 
 @private
 scan_string :: proc(tok: ^Tokenizer) -> Token {
+    invalid := false
     in_backslash := false
     for {
         r, err := peek_rune(tok)
         if err != nil {
-            return make_error(tok, .Unterminated_String, buffer_to_string(tok))
+            if !invalid { return make_error(tok, .Unterminated_String, buffer_to_string(tok)) }
+            break
+        } else if r == INVALID_UTF8 {
+            invalid = true
+            in_backslash = false
         } else if in_backslash {
             in_backslash = false
         } else if r == '\\' {
             in_backslash = true
         } else if r == '"' {
             next_rune(tok)
+            if invalid { break }
             return make_token(tok, .Str, buffer_to_string(tok))
         }
         next_rune(tok)
-        append(&tok.buffer, r)
+        if !invalid { append(&tok.buffer, r) }
     }
+    clear(&tok.buffer)
+    return make_error(tok, .Invalid_UTF8, "Invalid UTF-8 in string")
 }
 
 @private

@@ -337,6 +337,7 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
     case .Invalid_Identifier:   message = fmt.tprintf("Invalid identifier %q", t.value)
     case .Invalid_Integer:      message = fmt.tprintf("Invalid integer %q", t.value)
     case .Unterminated_String:  message = "Unterminated string literal"
+    case .Invalid_UTF8:         message = "Invalid UTF-8"
     case .Incomplete_Operator:  message = "Expected '=' after '!'"
     case .Stream_Error:         return err // Already reported when reading the stream.
     }

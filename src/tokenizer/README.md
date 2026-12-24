@@ -37,12 +37,17 @@ All other tokens, including EOF, have `error_kind == .None`.
 | `Invalid_Integer` | `12a` | Invalid character in an integer |
 | `Unterminated_String` | `"foo` | EOF before the closing quote |
 | `Incomplete_Operator` | `!` | Missing `=` after `!` |
+| `Invalid_UTF8` | Malformed or truncated UTF-8 | One error per invalid byte outside strings and comments |
 | `Stream_Error` | Failed read | Inspect `token.stream_error` for the I/O error |
 
 An invalid character or malformed token produces an `Error` token. The next
 call resumes after the offending input. A lone `!` consumes only itself, so
 `!def` yields an error followed by `Def`. An unterminated string consumes the
 remaining input and the next call returns EOF.
+
+A malformed string or line comment produces one `Invalid_UTF8` error for the
+whole construct if it contains invalid bytes. Scanning resumes after the closing
+quote or line ending. A correctly encoded U+FFFD is valid UTF-8.
 
 Ordinary EOF produces `End_Of_File`. Other read failures produce one `Error`
 token with the original `io.Error` in `stream_error`. If a read fails during
