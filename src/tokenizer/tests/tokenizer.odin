@@ -35,6 +35,7 @@ test_tokens :: proc(t: ^testing.T) {
     inputs[`/`] = "Divide:/||"
     inputs[`"1" "" "asfds//by\"\\\xe"`] =
         `Str:1||Str:||Str:asfds//by\"\\\xe||`
+    inputs[`123+foo`] = "Int:123||Plus:+||Identifier:foo||"
     inputs[`123 67889 0`] = "Int:123||Int:67889||Int:0||"
     inputs[`xyz`] = "Identifier:xyz||"
     inputs[`// hello world 1+2/3
@@ -68,5 +69,16 @@ x y 123 x123`] = `Identifier:x||Identifier:y||Int:123||Identifier:x123||`
         tok := tokenizer.init(stream, allocator)
         actual := tokenize_input(&tok)
         testing.expect_value(t, actual, expected)
+    }
+}
+
+@(test)
+test_eof_does_not_advance_column :: proc(t: ^testing.T) {
+    inputs := [?]string{"!", "//comment"}
+    for input in inputs {
+        reader := strings.Reader{s = input}
+        tok := tokenizer.init(strings.reader_to_stream(&reader), context.temp_allocator)
+        token := tokenizer.next_token(&tok)
+        testing.expect_value(t, token.range.stop_col, u32(len(input) + 1))
     }
 }

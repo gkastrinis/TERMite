@@ -179,6 +179,7 @@ next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
         r, _, err = io.read_rune(tok.stream)
     }
 
+    if err != nil { return r, err }
     if r == '\n' {
         tok.current_row += 1
         tok.current_col = 1

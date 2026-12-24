@@ -44,3 +44,19 @@ but declaration parsing has not been implemented.
 - Hexadecimal and octal integers
 - Floating-point numbers
 - Raw strings
+
+## Randomized tests
+
+Run `odin test src/tokenizer/tests` from the repository root. Each fuzz test
+runs 500 cases by default, starting at seed 42. Each case uses the next seed.
+To replay a reported seed across all three tests, run
+
+```sh
+odin test src/tokenizer/tests -define:FUZZ_SEED=51 -define:FUZZ_CASES=1
+```
+
+Valid and malformed cases build the source and expected tokens together.
+Generators in `tests/generators.odin` use `emit` for literal tokens, `emit_value`
+when the value differs from the source, and `write_source` for skipped text.
+The tests compare kinds, values and ranges, then check for EOF or a persistent
+error. Arbitrary byte cases check range ordering and bounded token counts.
