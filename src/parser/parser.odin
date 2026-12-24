@@ -33,7 +33,7 @@ Parser :: struct {
     next_rule_id: u16,
 }
 
-load_source :: proc(path: string, allocator: mem.Allocator) -> Source {
+parse_source :: proc(path: string, allocator: mem.Allocator) -> Source {
     source_bytes, err := os.read_entire_file(path, allocator)
     if err != nil {
         fmt.eprintln("could not read file:", path, err)

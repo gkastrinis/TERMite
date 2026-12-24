@@ -17,6 +17,7 @@ Compiler :: struct {
     original_rules: [dynamic]Rule,
     next_temp_id: u16,
     debug: bool,
+    failed: bool,
 }
 
 @private
@@ -31,14 +32,24 @@ passes := [?]Pass{
     {"Type inference", infer_types},
 }
 
-compile :: proc(c: ^Compiler) {
+compile_source :: proc(path: string, debug := false) -> Compiler {
+    source := parser.parse_source(path, context.allocator)
+    if source.failed { return Compiler{failed = true} }
+
+    p := parser.init(source, context.allocator)
+    program := parser.parse(&p)
+    c := Compiler{program = program, next_temp_id = 1, debug = debug}
     for pass in passes {
-        pass.run(c)
+        pass.run(&c)
         if c.debug {
             fmt.println(pass.name)
             parser.print_program(c.program)
         }
     }
+    if !c.debug {
+        parser.print_program(c.program)
+    }
+    return c
 }
 
 normalize :: proc(c: ^Compiler) {

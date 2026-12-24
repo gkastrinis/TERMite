@@ -2,11 +2,8 @@ package termite
 
 import "core:fmt"
 import "core:os"
-import "core:strings"
 
 import compiler "./compiler"
-import parser "./parser"
-import tokenizer "./tokenizer"
 
 main :: proc() {
     args := os.args
@@ -14,19 +11,5 @@ main :: proc() {
         fmt.printf("usage: %v <file>", args[0])
         return
     }
-    source := parser.load_source(args[1], context.allocator)
-    if source.failed { return }
-
-    // input := "def foo(): bar(), x > 1 < 2"
-    // reader := strings.Reader{s = input}
-    // stream := strings.reader_to_stream(&reader)
-    // stream := os.to_stream(os.stdin)
-
-    p := parser.init(source, context.allocator)
-    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1, debug = true}
-
-    compiler.compile(&c)
-    if !c.debug {
-        parser.print_program(c.program)
-    }
+    compiler.compile_source(args[1], debug = true)
 }
