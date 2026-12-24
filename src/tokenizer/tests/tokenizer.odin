@@ -16,7 +16,6 @@ tokenize_input :: proc(tok: ^tokenizer.Tokenizer) -> string {
         t := tokenizer.next_token(tok)
         if t.kind == .End_Of_File { break }
         strings.write_string(&builder, fmt.tprintf("%v:%v||", t.kind, t.value))
-        if t.kind == .Error { break }
     }
     return strings.to_string(builder)
 }
@@ -53,14 +52,15 @@ x y 123 x123`] = `Identifier:x||Identifier:y||Int:123||Identifier:x123||`
     inputs[`=!=<<=>>=():,;`] = "Equal:=||Not_Equal:!=||Less_Than:<||Less_Than_Or_Equal:<=||Greater_Than:>||Greater_Than_Or_Equal:>=||Left_Paren:(||Right_Paren:)||Colon::||Comma:,||Semicolon:;||"
     inputs[`+-*/%^`] = "Plus:+||Minus:-||Multiply:*||Divide:/||Modulo:%||Power:^||"
 
-    inputs[`123 456abc`] = "Int:123||Error:456a||"
-    inputs[`123 456$$`] = "Int:123||Error:456$||"
-    inputs[`123 abc$123`] = "Int:123||Error:abc$||"
-    inputs[`123 false$123`] = "Int:123||Error:false$||"
+    inputs[`123 456abc`] = "Int:123||Error:456a||Identifier:bc||"
+    inputs[`123 456$$`] = "Int:123||Error:456$||Error:$||"
+    inputs[`123 abc$123`] = "Int:123||Error:abc$||Int:123||"
+    inputs[`123 false$123`] = "Int:123||Error:false$||Int:123||"
     inputs[`"`] = "Error:||"
     inputs[`"hello ther`] = "Error:hello ther||"
     inputs[`"hello there\"`] = `Error:hello there\"||`
     inputs[`"hello there\`] = `Error:hello there\||`
+    inputs[`!def @!decl !=`] = "Error:!||Def:def||Error:@||Error:!||Decl:decl||Not_Equal:!=||"
     inputs[`abc!`] = "Identifier:abc||Error:!||"
 
     for input, expected in inputs {

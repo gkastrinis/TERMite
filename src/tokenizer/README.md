@@ -24,19 +24,18 @@ string; escape sequences are not decoded.
 
 ## Errors and end of input
 
-An invalid character or malformed token produces an `Error` token. After an
-error, the tokenizer stays in an error state: subsequent calls return
-`Error` with the value `PREV_ERR`. Callers should stop reading at the first
-error.
+An invalid character or malformed token produces an `Error` token. The next
+call resumes after the offending input. A lone `!` consumes only itself, so
+`!def` yields an error followed by `Def`. An unterminated string consumes the
+remaining input and the next call returns EOF.
 
 A read error currently produces `End_Of_File`; the tokenizer does not yet
 distinguish ordinary end of input from other stream errors.
 
 ## Parser compatibility
 
-The tokenizer recognizes `true` and `false` as keyword tokens. The parser does
-not currently accept them as expression operands. It also recognizes `decl`,
-but declaration parsing has not been implemented.
+The tokenizer recognizes `true` and `false` as keyword tokens. The parser skips malformed input until it reaches the next
+`def`, `decl` or EOF.
 
 ## Planned additions
 
@@ -58,5 +57,5 @@ odin test src/tokenizer/tests -define:FUZZ_SEED=51 -define:FUZZ_CASES=1
 Valid and malformed cases build the source and expected tokens together.
 Generators in `tests/generators.odin` use `emit` for literal tokens, `emit_value`
 when the value differs from the source, and `write_source` for skipped text.
-The tests compare kinds, values and ranges, then check for EOF or a persistent
-error. Arbitrary byte cases check range ordering and bounded token counts.
+The tests compare kinds, values and ranges, including tokens after lexical
+errors, through EOF. Arbitrary byte cases check range ordering and bounded token counts.

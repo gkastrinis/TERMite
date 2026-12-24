@@ -44,7 +44,6 @@ Tokenizer :: struct {
     current_col: u32,
 
     buffer: [dynamic]rune,
-    in_error: bool,
 }
 
 init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
@@ -56,13 +55,11 @@ init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
         lookahead_error = nil,
         current_row = 1,
         current_col = 1,
-        in_error = false,
     }
 }
 
 next_token :: proc(tok: ^Tokenizer) -> Token {
     mark_token_start(tok)
-    if tok.in_error { return make_token(tok, .Error, "PREV_ERR") }
 
     for {
         r, err := peek_rune(tok)
@@ -94,7 +91,6 @@ next_token :: proc(tok: ^Tokenizer) -> Token {
         } else {
             next_rune(tok)
             append(&tok.buffer, r)
-            tok.in_error = true
             return make_token(tok, .Error, buffer_to_string(tok))
         }
     }
@@ -225,7 +221,6 @@ scan_string :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil {
-            tok.in_error = true
             return make_token(tok, .Error, buffer_to_string(tok))
         } else if in_backslash {
             in_backslash = false
@@ -249,12 +244,10 @@ scan_number :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
 
         if !is_digit(r) {
-            tok.in_error = true
-            break
+            return make_token(tok, .Error, buffer_to_string(tok))
         }
     }
     str := buffer_to_string(tok)
-    if tok.in_error { return make_token(tok, .Error, str) }
     return make_token(tok, .Int, str)
 }
 
@@ -267,12 +260,10 @@ scan_identifier_or_keyword :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
 
         if !is_id_main(r) {
-            tok.in_error = true
-            break
+            return make_token(tok, .Error, buffer_to_string(tok))
         }
     }
     str := buffer_to_string(tok)
-    if tok.in_error { return make_token(tok, .Error, str) }
     switch str {
     case "def"  : return make_token(tok, .Def, str)
     case "decl" : return make_token(tok, .Decl, str)
@@ -299,15 +290,12 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
     case '^': return make_token(tok, .Power, "^")
     case '=': return make_token(tok, .Equal, "=")
     case '!':
-        rr, err := next_rune(tok)
-        if err != nil {
-            append(&tok.buffer, r)
-        } else if rr != '=' {
-            append(&tok.buffer, r)
-            append(&tok.buffer, rr)
-        } else {
+        rr, err := peek_rune(tok)
+        if err == nil && rr == '=' {
+            next_rune(tok)
             return make_token(tok, .Not_Equal, "!=")
         }
+        return make_token(tok, .Error, "!")
     case '<':
         rr, err := peek_rune(tok)
         if err == nil && rr == '=' {
@@ -326,6 +314,5 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
         append(&tok.buffer, r)
     }
 
-    tok.in_error = true
     return make_token(tok, .Error, buffer_to_string(tok))
 }

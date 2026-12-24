@@ -73,6 +73,9 @@ def grandparent(x, z): parent(x, y), parent(y, z)
 
 ## Diagnostics
 
+When parsing a program, the parser skips malformed input up to the next
+`def`, `decl` or EOF. It leaves the keyword available to start the next item.
+
 For chained comparisons such as `x < y < z`, the parser prints a diagnostic
 and returns an `.Error` expression. Some syntax errors still trigger assertions
 or panics. `parse_expr` does not check whether it consumed the entire input.

@@ -74,12 +74,9 @@ parse :: proc(parser: ^Parser) -> Program {
             parse_decl(parser, &program)
         } else if t.kind == TK.Def {
             parse_rule(parser, &program)
-        } else if t.kind == TK.Error {
-            fmt.printf("%v%v %v<%v> %v", t.value, theme.RESET, theme.ERROR, t.kind, theme.RESET)
-            break
         } else {
-            fmt.printf("%v%v %v<%v> %v", t.value, theme.RESET, theme.LOCATION, t.kind, theme.RESET)
-            panic("waaat")
+            report_parse_error(parser, Expr{kind = .Error}, t, "Expected def or decl")
+            synchronize(parser)
         }
     }
     return program
@@ -155,36 +152,53 @@ precedence :: proc(t: Token) -> int {
 
 ///////////////////////////////////////////////////////////////
 
+// Keep the next declaration or rule available for the top-level loop.
+@private
+synchronize :: proc(parser: ^Parser) {
+    for !is_top_level_token(peek_token(parser)) {
+        next_token(parser)
+    }
+}
+
+@private
+expect_token :: proc(parser: ^Parser, kind: TK, message: string) -> bool {
+    t := peek_token(parser)
+    if t.kind == kind { return true }
+    report_parse_error(parser, Expr{kind = .Error}, t, message)
+    return false
+}
+
 parse_decl :: proc(parser: ^Parser, program: ^Program) -> Relation {
+    complete := false
+    defer if !complete { synchronize(parser) }
+    if !expect_token(parser, .Identifier, "Expected relation name") { return {} }
     t := next_token(parser)
-    assert( t.kind == .Identifier )
     assert(!(t.value in program.relations))
 
     rel := Relation{name = t.value, arity = 0}
     rel.fields = make([dynamic]string, 0, 0, program.allocator)
     rel.types = make([dynamic]string, 0, 0, program.allocator)
 
-    t = next_token(parser)
-    assert( t.kind == TK.Left_Paren )
-
-    for {
-        name := next_token(parser)
-        if name.kind == TK.Right_Paren {
-            break
-        } else if name.kind == TK.Comma && rel.arity != 0 {
+    if !expect_token(parser, .Left_Paren, "Expected '('") { return {} }
+    next_token(parser)
+    for peek_token(parser).kind != .Right_Paren {
+        if peek_token(parser).kind == .Comma && rel.arity != 0 {
+            next_token(parser)
             continue
-        } else if name.kind != TK.Identifier {
-            fmt.println(t)
         }
+        if !expect_token(parser, .Identifier, "Expected field name") { return {} }
+        name := next_token(parser)
+        if !expect_token(parser, .Colon, "Expected ':'") { return {} }
+        next_token(parser)
+        if !expect_token(parser, .Identifier, "Expected field type") { return {} }
         t = next_token(parser)
-        assert( t.kind == TK.Colon )
-        t = next_token(parser)
-        assert( t.kind == TK.Identifier )
 
         append(&rel.fields, name.value)
         append(&rel.types, t.value)
         rel.arity += 1
     }
+    next_token(parser)
+    complete = true
     program.relations[rel.name] = rel
     return rel
 }
@@ -201,27 +215,30 @@ is_top_level_token :: proc(t: Token) -> bool {
 
 @private
 parse_rule :: proc(parser: ^Parser, program: ^Program) {
-    parser.next_rule_id += 1
-    rule := Rule{id = parser.next_rule_id}
+    complete := false
+    defer if !complete { synchronize(parser) }
+    rule := Rule{id = parser.next_rule_id + 1}
     rule.head = make([dynamic]Expr, 0, 1, parser.allocator)
     for {
         atom := parse_operand(parser, .Atom_Only)
-        assert( atom.kind == .Atom )
+        if atom.kind == .Error { return }
         append(&rule.head, atom)
         t := peek_token(parser)
         if t.kind != TK.Comma { break }
         next_token(parser)
     }
-    assert( next_token(parser).kind == TK.Colon )
+    if !expect_token(parser, .Colon, "Expected ':'") { return }
+    next_token(parser)
     rule.body = parse_expr(parser)
 
-    if rule.body.kind == .Error {
-        for {
-            if is_top_level_token(peek_token(parser)) { return }
-            next_token(parser)
-        }
+    if rule.body.kind == .Error { return }
+    if peek_token(parser).kind == .Error {
+        report_parse_error(parser, Expr{kind = .Error}, peek_token(parser), "Invalid token in rule")
+        return
     }
 
+    complete = true
+    parser.next_rule_id = rule.id
     append(&program.rules, rule)
 }
 
@@ -234,23 +251,32 @@ Operand_Mode :: enum {
 
 @private
 parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> Expr {
-    t := next_token(parser)
+    t := peek_token(parser)
+    if is_top_level_token(t) {
+        return report_parse_error(parser, Expr{kind = .Error}, t, "Expected operand")
+    }
+    if mode == .Atom_Only && t.kind != .Identifier && t.kind != .True && t.kind != .False {
+        return report_parse_error(parser, Expr{kind = .Error}, t, "Expected rule head")
+    }
+    next_token(parser)
     #partial switch t.kind {
     case TK.Int:
-        assert( mode != .Atom_Only )
         e := Expr{kind = .Int, op = t.value, first_token = t, last_token = t}
         return e
     case TK.Str:
-        assert( mode != .Atom_Only )
         e := Expr{kind = .Str, op = t.value, first_token = t, last_token = t}
         return e
 
     case TK.Identifier:
         if peek_token(parser).kind != TK.Left_Paren {
-            assert( mode != .Atom_Only )
+            if mode == .Atom_Only {
+                return report_parse_error(parser, Expr{kind = .Error}, peek_token(parser), "Expected '('")
+            }
             return Expr{kind = .Var, op = t.value, first_token = t, last_token = t}
         }
-        assert( mode != .No_Atom )
+        if mode == .No_Atom {
+            return report_parse_error(parser, Expr{kind = .Error}, t, "Unexpected nested atom")
+        }
         next_token(parser)
         atom := make_expr(parser.allocator, .Atom, t.value)
         t2: Token
@@ -260,6 +286,7 @@ parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> Expr {
                 break
             }
             e := parse_expr_with_precedence(parser, ARITHMETIC_PREC, .No_Atom)
+            if e.kind == .Error { return e }
             append(&atom.args, e)
             if peek_token(parser).kind == TK.Comma { next_token(parser) }
         }
@@ -267,17 +294,17 @@ parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> Expr {
         return atom
 
     case TK.Left_Paren:
-        assert( mode != .Atom_Only )
         e := parse_expr_with_precedence(parser, 0, mode)
+        if e.kind == .Error { return e }
+        if !expect_token(parser, .Right_Paren, "Expected ')'") { return Expr{kind = .Error} }
         t2 := next_token(parser)
-        assert( t2.kind == TK.Right_Paren )
         e.first_token, e.last_token = t, t2
         return e
 
     case TK.Minus:
-        assert( mode != .Atom_Only )
         // The precedence level of the unary minus
         base := parse_expr_with_precedence(parser, UNARY_PREC + 1, mode)
+        if base.kind == .Error { return base }
         return make_expr(parser.allocator, .Unary, "--", base)
 
     case TK.True:
@@ -321,7 +348,11 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
         space_stop = int(start)
     }
 
+    if row < 0 || row >= len(parser.source.lines) { return err }
     line := parser.source.lines[row]
+    if t.range.start_row != t.range.stop_row || start < 0 || stop < start || stop > len(line) {
+        return err
+    }
     fmt.printf("%v%v%v%v%v\n", line[0:start], theme.ERROR, line[start:stop], theme.RESET, line[stop:])
 
     for i in 0..< space_stop { fmt.print(' ') }
@@ -338,6 +369,7 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
 
 @private
 parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand_Mode) -> Expr {
+    if lhs_.kind == .Error { return lhs_ }
     lhs := lhs_
     non_assoc_found := false
     lookahead := peek_token(parser)
@@ -356,6 +388,7 @@ parse_expr_rhs :: proc(parser: ^Parser, lhs_: Expr, min_prec: int, mode: Operand
 
         op := next_token(parser)
         rhs := parse_operand(parser, mode)
+        if rhs.kind == .Error { return rhs }
         lookahead = peek_token(parser)
         for {
             op_prec := precedence(op)

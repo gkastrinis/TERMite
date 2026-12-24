@@ -55,3 +55,34 @@ test_expressions :: proc(t: ^testing.T) { arena: vmem.Arena
         testing.expect_value(t, actual, expected)
     }
 }
+
+@(test)
+test_lexical_recovery :: proc(t: ^testing.T) {
+    arena: vmem.Arena
+    err := vmem.arena_init_growing(&arena)
+    assert(err == nil)
+    defer vmem.arena_destroy(&arena)
+    allocator := vmem.arena_allocator(&arena)
+
+    input := `@ junk !decl kept(x:Int)
+decl broken(x: @)
+def bad(@): true
+def bad(): 123abc + 42
+def bad(): 1 + (@)
+def bad(): foo(1, @)
+def bad(): x !def good(): true
+def incomplete(): foo(1
+decl last()
+def unfinished(): foo(`
+    reader := strings.Reader{s = input}
+    p := parser.init(parser.Source{
+        stream = strings.reader_to_stream(&reader),
+        lines = strings.split(input, "\n", allocator),
+    }, allocator)
+    program := parser.parse(&p)
+    testing.expect_value(t, len(program.relations), 2)
+    testing.expect(t, "kept" in program.relations && "last" in program.relations)
+    if testing.expect_value(t, len(program.rules), 1) {
+        testing.expect_value(t, program.rules[0].head[0].op, "good")
+    }
+}

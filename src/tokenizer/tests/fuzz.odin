@@ -17,13 +17,21 @@ generate :: proc(invalid: bool) -> Case {
         gen_string, gen_symbol, gen_sequence,
     }
     count := rand.int_max(25)
-    for _ in 0..<count {
+    first_error := rand.int_max(count + 1) if invalid else -1
+    for i in 0..<count {
         c.pending_separator = true
+        if i == first_error || (i > first_error && invalid && rand.int_max(4) == 0) {
+            gen_error(&c)
+            // Keep a following '=' from turning a standalone '!' into '!='.
+            gen_separator(&c)
+            c.pending_separator = false
+        }
         generators[rand.int_max(len(generators))](&c)
     }
-    if invalid {
+    if invalid && first_error == count {
         c.pending_separator = count > 0
-        gen_error(&c)
+        if rand.int_max(2) == 0 { gen_unterminated_string(&c) }
+        else { gen_error(&c) }
     } else {
         switch rand.int_max(3) {
         case 1: gen_separator(&c)
@@ -31,8 +39,8 @@ generate :: proc(invalid: bool) -> Case {
             if ends_in_divide(&c) { write_source(&c, " ") }
             write_source(&c, gen_comment(gen_length(), "", context.allocator))
         }
-        emit(&c, .End_Of_File, "")
     }
+    emit(&c, .End_Of_File, "")
     return c
 }
 
@@ -45,13 +53,6 @@ check_generated :: proc(t: ^testing.T, invalid: bool) -> bool {
         actual := tokenizer.next_token(&tok)
         if !testing.expect_value(t, actual, expected) {
             fmt.eprintf("Token %d in %q\n", i, input)
-            return false
-        }
-    }
-    if invalid {
-        again := tokenizer.next_token(&tok)
-        if !testing.expect(t, again.kind == .Error && again.value == "PREV_ERR") {
-            fmt.eprintf("Error did not persist for %q\n", input)
             return false
         }
     }
@@ -70,7 +71,7 @@ check_arbitrary :: proc(t: ^testing.T) -> bool {
         ordered := r.start_row > row || (r.start_row == row && r.start_col >= col)
         advanced := r.stop_row > r.start_row || (r.stop_row == r.start_row && r.stop_col > r.start_col)
         if !ordered || (!advanced && token.kind != .End_Of_File) { break }
-        if token.kind == .End_Of_File || token.kind == .Error { return true }
+        if token.kind == .End_Of_File { return true }
         row, col = r.stop_row, r.stop_col
     }
     fmt.eprintf("Invalid range or no termination for bytes %v\n", data)

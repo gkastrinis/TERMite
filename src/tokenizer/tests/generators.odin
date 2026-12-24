@@ -160,19 +160,15 @@ gen_separator :: proc(c: ^Case) {
 }
 
 gen_error :: proc(c: ^Case) {
-    switch rand.int_max(6) {
+    switch rand.int_max(4) {
     case 0: emit(c, .Error, pick({"@", "$", "λ", "🐜", "."}))
     case 1: emit(c, .Error, strings.concatenate({word(false), pick({"@", "$", "λ", "\""})}))
     case 2: emit(c, .Error, strings.concatenate({word(true), pick({"a", "_", ".", "x"})}))
-    case 3: emit(c, .Error, pick({"!x", "! ", "!\n", "!!"}))
-    case 4:
-        emit(c, .Error, "!")
-        return
-    case 5:
-        body := strings.concatenate({string_body(), pick({"", "\\"})})
-        emit_value(c, .Error, strings.concatenate({"\"", body}), body)
-        return
+    case 3: emit(c, .Error, "!")
     }
-    // A non-EOF error must stop tokenization even with more input available.
-    write_source(c, "tail + 123")
+}
+
+gen_unterminated_string :: proc(c: ^Case) {
+    body := strings.concatenate({string_body(), pick({"", "\\"})})
+    emit_value(c, .Error, strings.concatenate({"\"", body}), body)
 }
