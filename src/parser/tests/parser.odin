@@ -49,7 +49,7 @@ test_expressions :: proc(t: ^testing.T) { arena: vmem.Arena
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
 
-        p := parser.init(parser.Source{stream = stream, lines = []string{input}}, allocator)
+        p := parser.init(parser.Source{stream = stream, lines = parser.source_lines(input, allocator)}, allocator)
         e := parser.parse_expr(&p)
         actual := test_utils.to_string(&p, e)
         testing.expect_value(t, actual, expected)
@@ -70,6 +70,8 @@ def bad(@): true
 def bad(): 123abc + 42
 def bad(): 1 + (@)
 def bad(): foo(1, @)
+def bad(): x <
+    "αβ" < 3
 def bad(): x !def good(): true
 def incomplete(): foo(1
 decl last()
@@ -89,9 +91,9 @@ def unfinished(): foo(`
 
 @(test)
 test_source_lines :: proc(t: ^testing.T) {
-    lines := parser.source_lines("a\rb\r\n\nc\r", context.temp_allocator)
+    lines := parser.source_lines("α\rb\r\n\nc\r", context.temp_allocator)
     if !testing.expect_value(t, len(lines), 5) { return }
-    for expected, i in ([?]string{"a", "b", "", "c", ""}) {
+    for expected, i in ([?]parser.Source_Line{{"α", 0}, {"b", 3}, {"", 6}, {"c", 7}, {"", 9}}) {
         testing.expect_value(t, lines[i], expected)
     }
 }

@@ -14,7 +14,7 @@ test_invalid_utf8_recovery :: proc(t: ^testing.T) {
                 bad := tokenizer.next_token(&tok)
                 testing.expect_value(t, bad.kind, .Error)
                 testing.expect_value(t, bad.error_kind, .Invalid_UTF8)
-                testing.expect_value(t, bad.range, tokenizer.Range{1, u32(i+1), 1, u32(i+2)})
+                testing.expect_value(t, bad.range, tokenizer.Range{{i, 1, u32(i+1)}, {i+1, 1, u32(i+2)}})
             }
             if suffix != "" {
                 word := tokenizer.next_token(&tok)
@@ -35,10 +35,12 @@ test_utf8_boundaries :: proc(t: ^testing.T) {
     testing.expect_value(t, tokenizer.next_token(&tok).value, "123")
     testing.expect_value(t, tokenizer.next_token(&tok).error_kind, .Invalid_UTF8)
     testing.expect_value(t, tokenizer.next_token(&tok).kind, .Plus)
-    testing.expect_value(t, tokenizer.next_token(&tok).value, "α�😀")
+    literal := tokenizer.next_token(&tok)
+    testing.expect_value(t, literal.value, "α�😀")
+    testing.expect_value(t, literal.range, tokenizer.Range{{9, 1, 10}, {20, 1, 15}})
     testing.expect_value(t, tokenizer.next_token(&tok).error_kind, .Invalid_UTF8)
     testing.expect_value(t, tokenizer.next_token(&tok).error_kind, .Invalid_UTF8)
     decl := tokenizer.next_token(&tok)
     testing.expect_value(t, decl.kind, .Decl)
-    testing.expect_value(t, decl.range, tokenizer.Range{2, 1, 2, 5})
+    testing.expect_value(t, decl.range, tokenizer.Range{{len(reader.s)-4, 2, 1}, {len(reader.s), 2, 5}})
 }

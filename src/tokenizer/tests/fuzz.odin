@@ -64,16 +64,23 @@ check_arbitrary :: proc(t: ^testing.T) -> bool {
     for &b in data { b = byte(rand.int_max(256)) }
     reader := strings.Reader{s = string(data)}
     tok := tokenizer.init(strings.reader_to_stream(&reader), context.allocator)
+    offset := 0
     row, col := u32(1), u32(1)
     for _ in 0..=len(data) {
         token := tokenizer.next_token(&tok)
         if (token.kind == .Error) != (token.error_kind != .None) { break }
         r := token.range
-        ordered := r.start_row > row || (r.start_row == row && r.start_col >= col)
-        advanced := r.stop_row > r.start_row || (r.stop_row == r.start_row && r.stop_col > r.start_col)
+        ordered := r.start.row > row || (r.start.row == row && r.start.col >= col)
+        advanced := r.stop.row > r.start.row || (r.stop.row == r.start.row && r.stop.col > r.start.col)
         if !ordered || (!advanced && token.kind != .End_Of_File) { break }
-        if token.kind == .End_Of_File { return true }
-        row, col = r.stop_row, r.stop_col
+        if r.start.offset < offset || r.stop.offset > len(data) { break }
+        if token.kind == .End_Of_File {
+            if r.start == r.stop && r.stop.offset == len(data) { return true }
+            break
+        }
+        if r.stop.offset <= r.start.offset { break }
+        offset = r.stop.offset
+        row, col = r.stop.row, r.stop.col
     }
     fmt.eprintf("Invalid error kind, range or termination for bytes %v\n", data)
     testing.expect(t, false)

@@ -26,7 +26,8 @@ test_stream_failure :: proc(t: ^testing.T) {
         testing.expect_value(t, failure.kind, .Error)
         testing.expect_value(t, failure.error_kind, .Stream_Error)
         testing.expect_value(t, failure.stream_error, .Unexpected_EOF)
-        testing.expect_value(t, failure.range.stop_col, u32(len(prefix) + 1))
+        testing.expect_value(t, failure.range.stop.offset, len(prefix))
+        testing.expect_value(t, failure.range.stop.col, u32(len(prefix) + 1))
 
         eof := tokenizer.next_token(&tok)
         testing.expect_value(t, eof.kind, .End_Of_File)

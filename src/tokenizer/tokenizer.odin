@@ -36,11 +36,16 @@ Token :: struct {
     stream_error: io.Error,
 }
 
+Position :: struct {
+    offset: int, // Zero-based byte offset.
+    row: u32, // One-based row.
+    col: u32, // One-based rune column.
+}
+
+// Half-open interval [start, stop).
 Range :: struct {
-    start_row: u32,
-    start_col: u32,
-    stop_row: u32,
-    stop_col: u32,
+    start: Position,
+    stop: Position,
 }
 
 Tokenizer :: struct {
@@ -50,13 +55,12 @@ Tokenizer :: struct {
     pending: [utf8.UTF_MAX]byte,
     pending_count: int,
     lookahead: rune,
+    lookahead_width: int,
     lookahead_error: io.Error,
     has_lookahead: bool,
 
-    snap_row: u32,
-    snap_col: u32,
-    current_row: u32,
-    current_col: u32,
+    snap: Position,
+    current: Position,
     previous_cr: bool,
 
     buffer: [dynamic]rune,
@@ -69,8 +73,7 @@ init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
         buffer = make([dynamic]rune, 0, 64, allocator),
         has_lookahead = false,
         lookahead_error = nil,
-        current_row = 1,
-        current_col = 1,
+        current = {row = 1, col = 1},
     }
 }
 
@@ -139,7 +142,7 @@ print_token :: proc(t: Token) {
         t.value,
         theme.RESET,
         theme.LOCATION,
-        t.range.start_row, t.range.start_col, t.range.stop_row, t.range.stop_col,
+        t.range.start.row, t.range.start.col, t.range.stop.row, t.range.stop.col,
         theme.RESET,
     )
 }
@@ -185,7 +188,7 @@ is_id_main :: proc(r: rune) -> bool {
 
 @private
 mark_token_start :: proc(tok: ^Tokenizer) {
-    tok.snap_row, tok.snap_col = tok.current_row, tok.current_col
+    tok.snap = tok.current
 }
 
 // Outside the Unicode range so a literal U+FFFD remains valid input.
@@ -193,11 +196,11 @@ mark_token_start :: proc(tok: ^Tokenizer) {
 INVALID_UTF8 :: rune(-2)
 
 @private
-read_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
+read_rune :: proc(tok: ^Tokenizer) -> (rune, int, io.Error) {
     for !utf8.full_rune(tok.pending[:tok.pending_count]) {
         b, err := io.read_byte(tok.stream)
         if err != nil {
-            if err != .EOF || tok.pending_count == 0 { return 0, err }
+            if err != .EOF || tok.pending_count == 0 { return 0, 0, err }
             break // Truncated encoding at EOF.
         }
         tok.pending[tok.pending_count] = b
@@ -210,14 +213,14 @@ read_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
         copy(tok.pending[:], tok.pending[width:tok.pending_count])
     }
     tok.pending_count -= width
-    if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, nil }
-    return r, nil
+    if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, width, nil }
+    return r, width, nil
 }
 
 @private
 peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     if !tok.has_lookahead {
-        tok.lookahead, tok.lookahead_error = read_rune(tok)
+        tok.lookahead, tok.lookahead_width, tok.lookahead_error = read_rune(tok)
         tok.has_lookahead = true
     }
     return tok.lookahead, tok.lookahead_error
@@ -228,11 +231,12 @@ next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     r, err := peek_rune(tok)
     if err != nil { return r, err }
     tok.has_lookahead = false
+    tok.current.offset += tok.lookahead_width
     if r == '\r' || r == '\n' {
-        if r != '\n' || !tok.previous_cr { tok.current_row += 1 }
-        tok.current_col = 1
+        if r != '\n' || !tok.previous_cr { tok.current.row += 1 }
+        tok.current.col = 1
     } else {
-        tok.current_col += 1
+        tok.current.col += 1
     }
     tok.previous_cr = r == '\r'
     return r, err
@@ -250,12 +254,7 @@ make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
     return Token{
         kind = kind,
         value = value,
-        range = Range{
-            start_row = tok.snap_row,
-            start_col = tok.snap_col,
-            stop_row = tok.current_row,
-            stop_col = tok.current_col,
-        }
+        range = {tok.snap, tok.current}
     }
 }
 

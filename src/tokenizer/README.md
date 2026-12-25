@@ -5,6 +5,12 @@ has a `kind` from `Token_Kind` and a string `value`. It skips spaces, tabs, CR,
 LF, and `//` line comments. CR, LF, and CRLF each advance one row and reset
 the column to 1. String values preserve the original line endings.
 
+Token ranges are half-open. Slice the original input with
+`input[token.range.start.offset:token.range.stop.offset]`. Offsets count
+bytes from zero. Rows and columns start at one. Each rune, including a tab,
+counts as one column, as does each malformed UTF-8 byte. CRLF uses two
+bytes and advances one row.
+
 ## Lexical rules
 
 | Token | Lexical form |

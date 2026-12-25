@@ -14,9 +14,14 @@ Token :: tokenizer.Token
 @private
 TK :: tokenizer.Token_Kind
 
+Source_Line :: struct {
+    text: string,
+    offset: int,
+}
+
 Source :: struct {
     name: string,
-    lines: []string,
+    lines: []Source_Line,
     stream: io.Stream,
     failed: bool,
     _reader: ^strings.Reader,
@@ -34,16 +39,16 @@ Parser :: struct {
 }
 
 // Keep diagnostic lines aligned with tokenizer rows without changing string literals.
-source_lines :: proc(text: string, allocator: mem.Allocator) -> []string {
-    lines := make([dynamic]string, allocator)
+source_lines :: proc(text: string, allocator: mem.Allocator) -> []Source_Line {
+    lines := make([dynamic]Source_Line, allocator)
     start := 0
     for i := 0; i < len(text); i += 1 {
         if text[i] != '\r' && text[i] != '\n' { continue }
-        append(&lines, text[start:i])
+        append(&lines, Source_Line{text[start:i], start})
         if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' { i += 1 }
         start = i+1
     }
-    append(&lines, text[start:])
+    append(&lines, Source_Line{text[start:], start})
     return lines[:]
 }
 
@@ -121,7 +126,7 @@ next_token :: proc(parser: ^Parser) -> Token {
     t := tokenizer.next_token(&parser.tok)
     if t.error_kind == .Stream_Error {
         fmt.eprintf("%s(%d:%d) Stream read failed (%v)\n",
-            parser.source.name, t.range.start_row, t.range.start_col, t.stream_error)
+            parser.source.name, t.range.start.row, t.range.start.col, t.stream_error)
     }
     return t
 }
@@ -359,32 +364,29 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
         theme.FILE,
         parser.source.name,
         theme.LOCATION,
-        t.range.start_row,
-        t.range.start_col,
+        t.range.start.row,
+        t.range.start.col,
         theme.RESET,
         theme.ERROR_LABEL,
         theme.RESET,
         message)
 
-    start, stop := int(t.range.start_col-1), int(t.range.stop_col-1)
-
-    row: int
-    space_stop: int
-    if len(err.args) > 0 {
-        row = int(err.args[0].first_token.range.start_row) - 1
-        space_stop = int(err.args[0].first_token.range.start_col) - 1
-    } else {
-        row = int(t.range.start_row) - 1
-        space_stop = int(start)
-    }
-
-    if row < 0 || row >= len(parser.source.lines) { return err }
+    first, last := t.range.start, t.range.stop
+    row := int(first.row) - 1
+    if row < 0 || row >= len(parser.source.lines) || first.row != last.row { return err }
     line := parser.source.lines[row]
-    if t.range.start_row != t.range.stop_row || start < 0 || stop < start || stop > len(line) {
-        return err
-    }
-    fmt.printf("%v%v%v%v%v\n", line[0:start], theme.ERROR, line[start:stop], theme.RESET, line[stop:])
+    lo, hi := first.offset - line.offset, last.offset - line.offset
+    if lo < 0 || hi < lo || hi > len(line.text) { return err }
+    fmt.printf("%v%v%v%v%v\n", line.text[:lo], theme.ERROR, line.text[lo:hi], theme.RESET, line.text[hi:])
 
+    start, stop := int(first.col)-1, int(last.col)-1
+    space_stop := start
+    if len(err.args) > 0 {
+        anchor := err.args[0].first_token.range.start
+        if anchor.row == first.row && anchor.col > 0 && anchor.col < first.col {
+            space_stop = int(anchor.col)-1
+        }
+    }
     for i in 0..< space_stop { fmt.print(' ') }
     fmt.print(theme.ERROR)
     for i in space_stop..<start { fmt.print('~') }

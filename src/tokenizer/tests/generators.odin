@@ -7,7 +7,8 @@ import tokenizer ".."
 Case :: struct {
     source: strings.Builder,
     expected: [dynamic]tokenizer.Token,
-    row, col: u32,
+    row: u32,
+    col: u32,
     pending_separator: bool,
     previous_cr: bool,
 }
@@ -38,11 +39,11 @@ emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, 
             gen_separator(c)
         }
     }
-    row, col := c.row, c.col
+    start := tokenizer.Position{len(strings.to_string(c.source)), c.row, c.col}
     write_source(c, source)
     append(&c.expected, tokenizer.Token{
         kind = kind, value = value, error_kind = error_kind,
-        range = {row, col, c.row, c.col},
+        range = {start, {start.offset + len(source), c.row, c.col}},
     })
 }
 

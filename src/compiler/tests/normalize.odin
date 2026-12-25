@@ -41,7 +41,7 @@ test_normalize :: proc(t: ^testing.T) {
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
 
-        p := parser.init(parser.Source{stream = stream, lines = []string{input}}, allocator)
+        p := parser.init(parser.Source{stream = stream, lines = parser.source_lines(input, allocator)}, allocator)
         c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1}
         compiler.normalize(&c)
 

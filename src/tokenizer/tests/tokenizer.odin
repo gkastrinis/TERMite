@@ -80,7 +80,7 @@ test_eof_does_not_advance_column :: proc(t: ^testing.T) {
         reader := strings.Reader{s = input}
         tok := tokenizer.init(strings.reader_to_stream(&reader), context.temp_allocator)
         token := tokenizer.next_token(&tok)
-        testing.expect_value(t, token.range.stop_col, u32(len(input) + 1))
+        testing.expect_value(t, token.range.stop.col, u32(len(input) + 1))
     }
 }
 
@@ -92,8 +92,9 @@ test_line_endings :: proc(t: ^testing.T) {
         tok := tokenizer.init(strings.reader_to_stream(&reader), context.temp_allocator)
         str := tokenizer.next_token(&tok)
         testing.expect_value(t, str.value, fmt.tprintf("a%sb", ending))
-        testing.expect_value(t, str.range, tokenizer.Range{3, 1, 4, 3})
-        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{5, 1, 5, 4})
-        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{6, 1, 6, 1})
+        n := len(ending)
+        testing.expect_value(t, str.range, tokenizer.Range{{10+2*n, 3, 1}, {14+3*n, 4, 3}})
+        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{{14+4*n, 5, 1}, {17+4*n, 5, 4}})
+        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{{len(input), 6, 1}, {len(input), 6, 1}})
     }
 }
