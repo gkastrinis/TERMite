@@ -372,19 +372,14 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
     if has_span && t.error_kind in quoted {
         message = fmt.tprintf("%s %q", message, line.text[lo:hi])
     }
-    fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
-        theme.FILE,
-        parser.source.name,
-        theme.LOCATION,
-        t.range.start.row,
-        t.range.start.col,
-        theme.RESET,
-        theme.ERROR_LABEL,
-        theme.RESET,
-        message)
+    buf: strings.Builder
+    defer strings.builder_destroy(&buf)
+    defer { theme.print_error("Parse error", strings.to_string(buf)) }
+    fmt.sbprintf(&buf, "%s%s%s(%v:%v)%s %s",
+        theme.FILE, parser.source.name, theme.LOCATION, first.row, first.col, theme.RESET, message)
 
     if !has_span { return err }
-    fmt.printf("%v%v%v%v%v\n", line.text[:lo], theme.ERROR, line.text[lo:hi], theme.RESET, line.text[hi:])
+    fmt.sbprintf(&buf, "\n%s%s%s%s%s\n", line.text[:lo], theme.ERROR, line.text[lo:hi], theme.RESET, line.text[hi:])
 
     start, stop := int(first.col)-1, int(last.col)-1
     space_stop := start
@@ -394,14 +389,13 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
             space_stop = int(anchor.col)-1
         }
     }
-    for i in 0..< space_stop { fmt.print(' ') }
-    fmt.print(theme.ERROR)
-    for i in space_stop..<start { fmt.print('~') }
-    for i in start..<stop { fmt.print('^') }
-    fmt.print(theme.RESET)
-    fmt.println()
+    for i in 0..< space_stop { fmt.sbprint(&buf, ' ') }
+    fmt.sbprint(&buf, theme.ERROR)
+    for i in space_stop..<start { fmt.sbprint(&buf, '~') }
+    for i in start..<stop { fmt.sbprint(&buf, '^') }
+    fmt.sbprint(&buf, theme.RESET)
 
-    if hint != "" { fmt.printf("%v%v%v\n", theme.HINT, hint, theme.RESET) }
+    if hint != "" { fmt.sbprintf(&buf, "\n%s%s%s", theme.HINT, hint, theme.RESET) }
 
     return err
 }

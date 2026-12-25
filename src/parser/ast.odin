@@ -179,23 +179,6 @@ print_relation :: proc(rel: Relation) {
 }
 
 @private
-rule_line_width :: proc(line: string) -> int {
-    width := 0
-    // Skip ANSI color sequences when measuring the printed line.
-    in_color := false
-    for ch in line {
-        if ch == '\x1b' {
-            in_color = true
-        } else if in_color {
-            if ch == 'm' { in_color = false }
-        } else {
-            width += 1
-        }
-    }
-    return width
-}
-
-@private
 print_rule :: proc(rule: Rule) {
     buf: strings.Builder
     defer strings.builder_destroy(&buf)
@@ -208,19 +191,7 @@ print_rule :: proc(rule: Rule) {
         write_expr(&buf, atom)
     }
 
-    lines := strings.split_lines(strings.to_string(buf))
-    defer delete(lines)
     label := rule.original_id != 0 ? fmt.aprintf("#%v (#%v)", rule.id, rule.original_id) : fmt.aprintf("#%v", rule.id)
     defer delete(label)
-    width := len(label) + 2
-    for line in lines { width = max(width, rule_line_width(line)) }
-
-    bar := strings.repeat("─", width + 2)
-    defer delete(bar)
-    remaining := width - len(label)
-    fmt.printf("┌ %v%s%v %s┐\n", theme.RULE_ID, label, theme.RESET, bar[:remaining * len("─")])
-    for line in lines {
-        fmt.printf("│ %s%*s │\n", line, width - rule_line_width(line), "")
-    }
-    fmt.printf("└%s┘\n\n", bar)
+    theme.print_box(label, strings.to_string(buf), theme.RULE_ID)
 }
