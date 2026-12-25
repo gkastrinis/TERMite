@@ -9,7 +9,6 @@ Case :: struct {
     expected: [dynamic]tokenizer.Token,
     row: u32,
     col: u32,
-    pending_separator: bool,
     previous_cr: bool,
 }
 
@@ -31,18 +30,18 @@ emit :: proc(c: ^Case, kind: tokenizer.Token_Kind, source: string) {
 }
 
 emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, error_kind: tokenizer.Error_Kind = .None) {
-    // Decide spacing only at the start of a generator, keeping sequences intact.
-    if c.pending_separator {
-        c.pending_separator = false
+    if kind != .End_Of_File {
         n := len(c.expected)
-        if rand.int_max(2) == 0 || (n > 0 && needs_separator(c.expected[n-1].kind, kind)) {
+        if rand.int_max(2) == 0 || (n > 0 && needs_separator(c.expected[n-1], kind)) {
             gen_separator(c)
         }
     }
     start := tokenizer.Position{len(strings.to_string(c.source)), c.row, c.col}
     write_source(c, source)
     append(&c.expected, tokenizer.Token{
-        kind = kind, value = value, error_kind = error_kind,
+        kind = kind,
+        value = value,
+        error_kind = error_kind,
         range = {start, {start.offset + len(source), c.row, c.col}},
     })
 }
@@ -130,19 +129,9 @@ gen_symbol :: proc(c: ^Case) {
     emit(c, s.kind, s.text)
 }
 
-// Adjacent tokens whose boundaries are known without scanning the source.
-gen_sequence :: proc(c: ^Case) {
-    switch rand.int_max(6) {
-    case 0: emit(c, .Less_Than_Or_Equal, "<="); emit(c, .Equal, "=")
-    case 1: emit(c, .Less_Than, "<"); emit(c, .Less_Than_Or_Equal, "<=")
-    case 2: gen_string(c); gen_string(c)
-    case 3: gen_identifier(c); emit(c, .Divide, "/"); gen_integer(c)
-    case 4: emit(c, .Minus, "-"); gen_integer(c)
-    case 5: emit(c, .Left_Paren, "("); gen_keyword(c); emit(c, .Right_Paren, ")")
-    }
-}
-
-needs_separator :: proc(left, right: tokenizer.Token_Kind) -> bool {
+needs_separator :: proc(previous: tokenizer.Token, right: tokenizer.Token_Kind) -> bool {
+    left := previous.kind
+    if previous.error_kind == .Incomplete_Operator { return right == .Equal }
     words :: bit_set[tokenizer.Token_Kind]{.Identifier, .Int, .True, .False, .Def, .Decl}
     // Error fragments can also start with a word.
     if left in words { return right in words || right == .Error }
@@ -150,18 +139,15 @@ needs_separator :: proc(left, right: tokenizer.Token_Kind) -> bool {
     return (left == .Less_Than || left == .Greater_Than) && right == .Equal
 }
 
-ends_in_divide :: proc(c: ^Case) -> bool {
-    n := len(c.expected)
-    return n > 0 && c.expected[n-1].kind == .Divide
-}
-
-gen_separator :: proc(c: ^Case) {
+gen_separator :: proc(c: ^Case, at_eof := false) {
     comment := rand.int_max(4) == 0
-    if !comment || ends_in_divide(c) {
+    n := len(c.expected)
+    if !comment || (n > 0 && c.expected[n-1].kind == .Divide) {
         write_source(c, pick({" ", "   ", "\t", "\n", "\r", "\r\n", " \t\n"}))
     }
     if comment {
-        write_source(c, gen_comment(gen_length(), pick({"\r", "\n", "\r\n"}), context.allocator))
+        ending := "" if at_eof else pick({"\r", "\n", "\r\n"})
+        write_source(c, gen_comment(gen_length(), ending, context.allocator))
     }
 }
 

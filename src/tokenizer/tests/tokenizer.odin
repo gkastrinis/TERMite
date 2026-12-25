@@ -35,6 +35,12 @@ test_tokens :: proc(t: ^testing.T) {
     inputs[`"1" "" "asfds//by\"\\\xe"`] =
         `Str:1||Str:||Str:asfds//by\"\\\xe||`
     inputs[`foo"bar"123""def"x"`] = "Identifier:foo||Str:bar||Int:123||Str:||Def:def||Str:x||"
+    inputs[`<==`] = "Less_Than_Or_Equal:<=||Equal:=||"
+    inputs[`<<=`] = "Less_Than:<||Less_Than_Or_Equal:<=||"
+    inputs[`"a""b"`] = "Str:a||Str:b||"
+    inputs[`foo/42`] = "Identifier:foo||Divide:/||Int:42||"
+    inputs[`-42`] = "Minus:-||Int:42||"
+    inputs[`(def)`] = "Left_Paren:(||Def:def||Right_Paren:)||"
     inputs[`123+foo`] = "Int:123||Plus:+||Identifier:foo||"
     inputs[`123 67889 0`] = "Int:123||Int:67889||Int:0||"
     inputs[`xyz`] = "Identifier:xyz||"
@@ -47,6 +53,11 @@ x y 123 x123`] = `Identifier:x||Identifier:y||Int:123||Identifier:x123||`
     inputs[`false123`] = `Identifier:false123||`
     inputs[`false12 def32 decla truea _x1q2 _`] =
         `Identifier:false12||Identifier:def32||Identifier:decla||Identifier:truea||Identifier:_x1q2||Identifier:_||`
+    for ending in ([?]string{"\r", "\n", "\r\n"}) {
+        input := fmt.aprintf("1/2// \" // 🐜 !%strue", ending, allocator = allocator)
+        inputs[input] = "Int:1||Divide:/||Int:2||True:true||"
+    }
+    inputs[`/ // comment`] = "Divide:/||"
     inputs[`1/2//noooo`] = "Int:1||Divide:/||Int:2||"
     inputs[`1+2-3*4^5%54/3//1000`] =
         "Int:1||Plus:+||Int:2||Minus:-||Int:3||Multiply:*||Int:4||Power:^||Int:5||Modulo:%||Int:54||Divide:/||Int:3||"
