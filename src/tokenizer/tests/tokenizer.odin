@@ -57,10 +57,10 @@ x y 123 x123`] = `Identifier:x||Identifier:y||Int:123||Identifier:x123||`
     inputs[`123 456$$`] = "Int:123||Error:456$||Error:$||"
     inputs[`123 abc$123`] = "Int:123||Error:abc$||Int:123||"
     inputs[`123 false$123`] = "Int:123||Error:false$||Int:123||"
-    inputs[`"`] = "Error:||"
-    inputs[`"hello ther`] = "Error:hello ther||"
-    inputs[`"hello there\"`] = `Error:hello there\"||`
-    inputs[`"hello there\`] = `Error:hello there\||`
+    inputs[`"`] = "Error:\"||"
+    inputs[`"hello ther`] = "Error:\"hello ther||"
+    inputs[`"hello there\"`] = `Error:"hello there\"||`
+    inputs[`"hello there\`] = `Error:"hello there\||`
     inputs[`!def @!decl !=`] = "Error:!||Def:def||Error:@||Error:!||Decl:decl||Not_Equal:!=||"
     inputs[`abc!`] = "Identifier:abc||Error:!||"
 

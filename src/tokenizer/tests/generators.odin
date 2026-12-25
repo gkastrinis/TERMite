@@ -180,5 +180,5 @@ gen_error :: proc(c: ^Case) {
 
 gen_unterminated_string :: proc(c: ^Case) {
     body := strings.concatenate({string_body(), pick({"", "\\"})})
-    emit_value(c, .Error, strings.concatenate({"\"", body}), body, .Unterminated_String)
+    emit_error(c, .Unterminated_String, strings.concatenate({"\"", body}))
 }

@@ -3,6 +3,7 @@ package tokenizer
 import "core:io"
 import "core:fmt"
 import "core:mem"
+import "core:strings"
 import "core:unicode/utf8"
 
 import theme "../theme"
@@ -63,14 +64,14 @@ Tokenizer :: struct {
     current: Position,
     previous_cr: bool,
 
-    buffer: [dynamic]rune,
+    buffer: [dynamic]byte,
 }
 
 init :: proc(stream: io.Stream, allocator: mem.Allocator) -> Tokenizer {
     return Tokenizer{
         stream = stream,
         allocator = allocator,
-        buffer = make([dynamic]rune, 0, 64, allocator),
+        buffer = make([dynamic]byte, 0, 64, allocator),
         has_lookahead = false,
         lookahead_error = nil,
         current = {row = 1, col = 1},
@@ -82,7 +83,7 @@ next_token :: proc(tok: ^Tokenizer) -> Token {
     // A failed lookahead cannot establish the end of a word or operator.
     // Report the failure once, then leave EOF cached for subsequent calls.
     if tok.has_lookahead && tok.lookahead_error != nil && tok.lookahead_error != .EOF {
-        token = make_error(tok, .Stream_Error, "Stream read failed")
+        token = make_error(tok, .Stream_Error)
         token.stream_error = tok.lookahead_error
         tok.lookahead_error = .EOF
     }
@@ -98,7 +99,7 @@ scan_token :: proc(tok: ^Tokenizer) -> Token {
         if err != nil { return make_token(tok, .End_Of_File, "") }
         if r == INVALID_UTF8 {
             next_rune(tok)
-            return make_error(tok, .Invalid_UTF8, "Invalid UTF-8")
+            return make_error(tok, .Invalid_UTF8)
         }
         if is_whitespace(r) {
             next_rune(tok)
@@ -126,8 +127,7 @@ scan_token :: proc(tok: ^Tokenizer) -> Token {
 
         } else {
             next_rune(tok)
-            append(&tok.buffer, r)
-            return make_error(tok, .Unexpected_Character, buffer_to_string(tok))
+            return make_error(tok, .Unexpected_Character)
         }
     }
     unreachable()
@@ -148,13 +148,6 @@ print_token :: proc(t: Token) {
 }
 
 ///////////////////////////////////////////////////////////////
-
-@private
-buffer_to_string ::proc(tok: ^Tokenizer) -> string {
-    str, _ := utf8.runes_to_string(tok.buffer[:], tok.allocator)
-    clear(&tok.buffer)
-    return str
-}
 
 @private
 is_whitespace :: proc(r: rune) -> bool {
@@ -188,6 +181,7 @@ is_id_main :: proc(r: rune) -> bool {
 
 @private
 mark_token_start :: proc(tok: ^Tokenizer) {
+    clear(&tok.buffer)
     tok.snap = tok.current
 }
 
@@ -208,11 +202,6 @@ read_rune :: proc(tok: ^Tokenizer) -> (rune, int, io.Error) {
     }
 
     r, width := utf8.decode_rune(tok.pending[:tok.pending_count])
-    // On malformed input the decoder consumes just the first byte.
-    if width < tok.pending_count {
-        copy(tok.pending[:], tok.pending[width:tok.pending_count])
-    }
-    tok.pending_count -= width
     if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, width, nil }
     return r, width, nil
 }
@@ -230,6 +219,13 @@ peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
 next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     r, err := peek_rune(tok)
     if err != nil { return r, err }
+    // Keep the original bytes, including malformed encodings, until the token ends.
+    append(&tok.buffer, ..tok.pending[:tok.lookahead_width])
+    // On malformed input the decoder consumes just the first byte.
+    if tok.lookahead_width < tok.pending_count {
+        copy(tok.pending[:], tok.pending[tok.lookahead_width:tok.pending_count])
+    }
+    tok.pending_count -= tok.lookahead_width
     tok.has_lookahead = false
     tok.current.offset += tok.lookahead_width
     if r == '\r' || r == '\n' {
@@ -243,8 +239,8 @@ next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
 }
 
 @private
-make_error :: proc(tok: ^Tokenizer, kind: Error_Kind, value: string) -> Token {
-    t := make_token(tok, .Error, value)
+make_error :: proc(tok: ^Tokenizer, kind: Error_Kind) -> Token {
+    t := make_token(tok, .Error, strings.clone(string(tok.buffer[:]), tok.allocator))
     t.error_kind = kind
     return t
 }
@@ -273,7 +269,8 @@ scan_slash :: proc(tok: ^Tokenizer) -> (Token, bool) {
         if r == INVALID_UTF8 { invalid = true }
         if err != nil || r == '\r' || r == '\n' { break }
     }
-    if invalid { return make_error(tok, .Invalid_UTF8, "Invalid UTF-8 in comment"), true }
+    if err != nil && err != .EOF { return {}, true } // Preserve the comment for next_token.
+    if invalid { return make_error(tok, .Invalid_UTF8), true }
     return {}, false
 }
 
@@ -284,7 +281,7 @@ scan_string :: proc(tok: ^Tokenizer) -> Token {
     for {
         r, err := peek_rune(tok)
         if err != nil {
-            if !invalid { return make_error(tok, .Unterminated_String, buffer_to_string(tok)) }
+            if !invalid { return make_error(tok, .Unterminated_String) }
             break
         } else if r == INVALID_UTF8 {
             invalid = true
@@ -296,13 +293,11 @@ scan_string :: proc(tok: ^Tokenizer) -> Token {
         } else if r == '"' {
             next_rune(tok)
             if invalid { break }
-            return make_token(tok, .Str, buffer_to_string(tok))
+            return make_token(tok, .Str, strings.clone(string(tok.buffer[1:len(tok.buffer)-1]), tok.allocator))
         }
         next_rune(tok)
-        if !invalid { append(&tok.buffer, r) }
     }
-    clear(&tok.buffer)
-    return make_error(tok, .Invalid_UTF8, "Invalid UTF-8 in string")
+    return make_error(tok, .Invalid_UTF8)
 }
 
 @private
@@ -311,13 +306,12 @@ scan_number :: proc(tok: ^Tokenizer) -> Token {
         r, err := peek_rune(tok)
         if err != nil || is_boundary(r) { break }
         next_rune(tok)
-        append(&tok.buffer, r)
 
         if !is_digit(r) {
-            return make_error(tok, .Invalid_Integer, buffer_to_string(tok))
+            return make_error(tok, .Invalid_Integer)
         }
     }
-    str := buffer_to_string(tok)
+    str := strings.clone(string(tok.buffer[:]), tok.allocator)
     return make_token(tok, .Int, str)
 }
 
@@ -327,13 +321,12 @@ scan_identifier_or_keyword :: proc(tok: ^Tokenizer) -> Token {
         r, err := peek_rune(tok)
         if err != nil || is_boundary(r) { break }
         next_rune(tok)
-        append(&tok.buffer, r)
 
         if !is_id_main(r) {
-            return make_error(tok, .Invalid_Identifier, buffer_to_string(tok))
+            return make_error(tok, .Invalid_Identifier)
         }
     }
-    str := buffer_to_string(tok)
+    str := strings.clone(string(tok.buffer[:]), tok.allocator)
     switch str {
     case "def"  : return make_token(tok, .Def, str)
     case "decl" : return make_token(tok, .Decl, str)
@@ -365,7 +358,7 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
             next_rune(tok)
             return make_token(tok, .Not_Equal, "!=")
         }
-        return make_error(tok, .Incomplete_Operator, "!")
+        return make_error(tok, .Incomplete_Operator)
     case '<':
         rr, err := peek_rune(tok)
         if err == nil && rr == '=' {
@@ -381,8 +374,6 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
         }
         return make_token(tok, .Greater_Than, ">")
     case:
-        append(&tok.buffer, r)
+        return make_error(tok, .Unexpected_Character)
     }
-
-    return make_error(tok, .Unexpected_Character, buffer_to_string(tok))
 }

@@ -79,10 +79,11 @@ check_arbitrary :: proc(t: ^testing.T) -> bool {
             break
         }
         if r.stop.offset <= r.start.offset { break }
+        if token.kind == .Error && token.value != string(data[r.start.offset:r.stop.offset]) { break }
         offset = r.stop.offset
         row, col = r.stop.row, r.stop.col
     }
-    fmt.eprintf("Invalid error kind, range or termination for bytes %v\n", data)
+    fmt.eprintf("Invalid error kind, value, range or termination for bytes %v\n", data)
     testing.expect(t, false)
     return false
 }
