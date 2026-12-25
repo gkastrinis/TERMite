@@ -8,14 +8,15 @@ import "core:testing"
 
 import tokenizer ".."
 
-tokenize_input :: proc(tok: ^tokenizer.Tokenizer) -> string {
+tokenize_input :: proc(tok: ^tokenizer.Tokenizer, input: string) -> string {
     builder: strings.Builder
     _, err := strings.builder_init(&builder, tok.allocator)
     assert(err == nil)
     for {
         t := tokenizer.next_token(tok)
         if t.kind == .End_Of_File { break }
-        strings.write_string(&builder, fmt.tprintf("%v:%v||", t.kind, t.value))
+        value := input[t.range.start.offset:t.range.stop.offset] if t.kind == .Error else t.value
+        strings.write_string(&builder, fmt.tprintf("%v:%v||", t.kind, value))
     }
     return strings.to_string(builder)
 }
@@ -79,7 +80,7 @@ x y 123 x123`] = `Identifier:x||Identifier:y||Int:123||Identifier:x123||`
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
         tok := tokenizer.init(stream, allocator)
-        actual := tokenize_input(&tok)
+        actual := tokenize_input(&tok, input)
         testing.expect_value(t, actual, expected)
     }
 }

@@ -35,8 +35,8 @@ string; escape sequences are not decoded.
 ## Errors and end of input
 
 Check `token.kind == .Error` first, then inspect `token.error_kind`.
-For errors, `value` contains the exact source bytes in the token range, including
-any quotes or malformed UTF-8. The parser formats diagnostics from `error_kind`.
+Error tokens have an empty `value`. To retrieve the offending bytes, slice the
+original source with `source[token.range.start.offset:token.range.stop.offset]`.
 All other tokens, including EOF, have `error_kind == .None`.
 
 | Error kind | Example input | Meaning |

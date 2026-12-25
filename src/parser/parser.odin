@@ -349,16 +349,28 @@ parse_expr_with_precedence :: proc(parser: ^Parser, min_prec: int, mode: Operand
 
 @private
 report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hint: string="") -> Expr {
+    first, last := t.range.start, t.range.stop
+    row := int(first.row) - 1
+    line: Source_Line
+    has_span := row >= 0 && row < len(parser.source.lines) && first.row == last.row
+    if has_span { line = parser.source.lines[row] }
+    lo, hi := first.offset - line.offset, last.offset - line.offset
+    has_span = has_span && lo >= 0 && hi >= lo && hi <= len(line.text)
+
     message := msg
     switch t.error_kind {
     case .None:
-    case .Unexpected_Character: message = fmt.tprintf("Unexpected character %q", t.value)
-    case .Invalid_Identifier:   message = fmt.tprintf("Invalid identifier %q", t.value)
-    case .Invalid_Integer:      message = fmt.tprintf("Invalid integer %q", t.value)
+    case .Unexpected_Character: message = "Unexpected character"
+    case .Invalid_Identifier:   message = "Invalid identifier"
+    case .Invalid_Integer:      message = "Invalid integer"
     case .Unterminated_String:  message = "Unterminated string literal"
     case .Invalid_UTF8:         message = "Invalid UTF-8"
     case .Incomplete_Operator:  message = "Expected '=' after '!'"
     case .Stream_Error:         return err // Already reported when reading the stream.
+    }
+    quoted :: bit_set[tokenizer.Error_Kind]{.Unexpected_Character, .Invalid_Identifier, .Invalid_Integer}
+    if has_span && t.error_kind in quoted {
+        message = fmt.tprintf("%s %q", message, line.text[lo:hi])
     }
     fmt.printf("%v%v%v(%v:%v)%v %v Parse Error %v %v\n",
         theme.FILE,
@@ -371,12 +383,7 @@ report_parse_error :: proc(parser: ^Parser, err: Expr, t: Token, msg: string, hi
         theme.RESET,
         message)
 
-    first, last := t.range.start, t.range.stop
-    row := int(first.row) - 1
-    if row < 0 || row >= len(parser.source.lines) || first.row != last.row { return err }
-    line := parser.source.lines[row]
-    lo, hi := first.offset - line.offset, last.offset - line.offset
-    if lo < 0 || hi < lo || hi > len(line.text) { return err }
+    if !has_span { return err }
     fmt.printf("%v%v%v%v%v\n", line.text[:lo], theme.ERROR, line.text[lo:hi], theme.RESET, line.text[hi:])
 
     start, stop := int(first.col)-1, int(last.col)-1

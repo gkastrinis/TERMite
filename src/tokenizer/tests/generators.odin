@@ -152,7 +152,7 @@ gen_separator :: proc(c: ^Case, at_eof := false) {
 }
 
 emit_error :: proc(c: ^Case, kind: tokenizer.Error_Kind, source: string) {
-    emit_value(c, .Error, source, source, kind)
+    emit_value(c, .Error, source, "", kind)
 }
 
 gen_error :: proc(c: ^Case) {
