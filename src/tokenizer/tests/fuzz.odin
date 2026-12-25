@@ -31,7 +31,11 @@ generate :: proc(invalid: bool) -> Case {
         }
     }
     if invalid && rand.int_max(4) == 0 {
-        gen_unterminated_string(&c)
+        if rand.int_max(2) == 0 {
+            gen_unterminated_string(&c)
+        } else {
+            gen_invalid_utf8(&c, at_eof = true)
+        }
     } else if rand.int_max(2) == 0 {
         gen_separator(&c, at_eof = true)
     }

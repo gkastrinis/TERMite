@@ -90,4 +90,6 @@ Valid and malformed cases build the source and expected tokens together.
 Generators in `tests/generators.odin` use `emit` for literal tokens, `emit_value`
 when the value differs from the source, and `write_source` for skipped text.
 The tests compare kinds, values and ranges, including tokens after lexical
-errors, through EOF. Arbitrary byte cases check range ordering and bounded token counts.
+errors, through EOF. Malformed UTF-8 produces one expected error per byte
+outside strings and comments, or one for the entire string or comment.
+The generator also tests truncated sequences at EOF. Arbitrary byte cases check range ordering and bounded token counts.

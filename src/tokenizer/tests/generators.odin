@@ -36,6 +36,11 @@ emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, 
             gen_separator(c)
         }
     }
+    append_expected(c, kind, source, value, error_kind)
+}
+
+// Keep fragments of a single generated sequence adjacent.
+append_expected :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, error_kind: tokenizer.Error_Kind = .None) {
     start := tokenizer.Position{len(strings.to_string(c.source)), c.row, c.col}
     write_source(c, source)
     append(&c.expected, tokenizer.Token{
@@ -155,12 +160,38 @@ emit_error :: proc(c: ^Case, kind: tokenizer.Error_Kind, source: string) {
     emit_value(c, .Error, source, "", kind)
 }
 
+gen_invalid_utf8 :: proc(c: ^Case, at_eof := false) {
+    // Stray continuation, invalid lead, truncated, overlong, surrogate, out of range.
+    bad := pick({"\x80", "\xff", "\xc2", "\xe2\x82", "\xf0\x90\x80", "\xc0\xaf",
+                 "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80"})
+    switch rand.int_max(3) {
+    case 0:
+        for i in 0..<len(bad) {
+            append_expected(c, .Error, bad[i:i+1], "", .Invalid_UTF8)
+        }
+        if !at_eof { append_expected(c, .Def, "def", "def") }
+    case 1:
+        tail := "" if at_eof else strings.concatenate({string_body(), "\""})
+        emit_error(c, .Invalid_UTF8, strings.concatenate({"\"", string_body(), bad, tail}))
+    case 2:
+        n := len(c.expected)
+        if n > 0 && c.expected[n-1].kind == .Divide { write_source(c, " ") }
+        prefix := gen_comment(gen_length(), "", context.allocator)
+        ending := "" if at_eof else pick({"\n", "\r", "\r\n"})
+        // The comment consumes the first newline rune. LF after CR is whitespace.
+        source := strings.concatenate({prefix, bad, ending[:min(1, len(ending))]})
+        append_expected(c, .Error, source, "", .Invalid_UTF8)
+        if ending == "\r\n" { write_source(c, "\n") }
+    }
+}
+
 gen_error :: proc(c: ^Case) {
-    switch rand.int_max(4) {
+    switch rand.int_max(5) {
     case 0: emit_error(c, .Unexpected_Character, pick({"@", "$", "λ", "🐜", "."}))
     case 1: emit_error(c, .Invalid_Identifier, strings.concatenate({word(false), pick({"@", "$", "λ", "."})}))
     case 2: emit_error(c, .Invalid_Integer, strings.concatenate({word(true), pick({"a", "_", ".", "x"})}))
     case 3: emit_error(c, .Incomplete_Operator, "!")
+    case 4: gen_invalid_utf8(c)
     }
 }
 
