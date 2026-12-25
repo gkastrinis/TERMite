@@ -9,17 +9,19 @@ Case :: struct {
     expected: [dynamic]tokenizer.Token,
     row, col: u32,
     pending_separator: bool,
+    previous_cr: bool,
 }
 
 write_source :: proc(c: ^Case, s: string) {
     strings.write_string(&c.source, s)
     for r in s {
-        if r == '\n' {
-            c.row += 1
+        if r == '\r' || r == '\n' {
+            if !(c.previous_cr && r == '\n') { c.row += 1 }
             c.col = 1
         } else {
             c.col += 1
         }
+        c.previous_cr = r == '\r'
     }
 }
 

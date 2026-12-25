@@ -33,6 +33,20 @@ Parser :: struct {
     next_rule_id: u16,
 }
 
+// Keep diagnostic lines aligned with tokenizer rows without changing string literals.
+source_lines :: proc(text: string, allocator: mem.Allocator) -> []string {
+    lines := make([dynamic]string, allocator)
+    start := 0
+    for i := 0; i < len(text); i += 1 {
+        if text[i] != '\r' && text[i] != '\n' { continue }
+        append(&lines, text[start:i])
+        if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' { i += 1 }
+        start = i+1
+    }
+    append(&lines, text[start:])
+    return lines[:]
+}
+
 parse_source :: proc(path: string, allocator: mem.Allocator) -> Source {
     source_bytes, err := os.read_entire_file(path, allocator)
     if err != nil {
@@ -45,7 +59,7 @@ parse_source :: proc(path: string, allocator: mem.Allocator) -> Source {
 
     return Source{
         name = path,
-        lines = strings.split(source_text, "\n"),
+        lines = source_lines(source_text, allocator),
         stream = strings.reader_to_stream(reader),
         _reader = reader,
     }

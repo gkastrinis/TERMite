@@ -83,3 +83,17 @@ test_eof_does_not_advance_column :: proc(t: ^testing.T) {
         testing.expect_value(t, token.range.stop_col, u32(len(input) + 1))
     }
 }
+
+@(test)
+test_line_endings :: proc(t: ^testing.T) {
+    for ending in ([?]string{"\r", "\n", "\r\n"}) {
+        input := fmt.tprintf("// comment%s%s\"a%sb\"%sdef%s", ending, ending, ending, ending, ending)
+        reader := strings.Reader{s = input}
+        tok := tokenizer.init(strings.reader_to_stream(&reader), context.temp_allocator)
+        str := tokenizer.next_token(&tok)
+        testing.expect_value(t, str.value, fmt.tprintf("a%sb", ending))
+        testing.expect_value(t, str.range, tokenizer.Range{3, 1, 4, 3})
+        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{5, 1, 5, 4})
+        testing.expect_value(t, tokenizer.next_token(&tok).range, tokenizer.Range{6, 1, 6, 1})
+    }
+}

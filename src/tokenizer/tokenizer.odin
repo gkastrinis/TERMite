@@ -57,6 +57,7 @@ Tokenizer :: struct {
     snap_col: u32,
     current_row: u32,
     current_col: u32,
+    previous_cr: bool,
 
     buffer: [dynamic]rune,
 }
@@ -227,12 +228,13 @@ next_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
     r, err := peek_rune(tok)
     if err != nil { return r, err }
     tok.has_lookahead = false
-    if r == '\n' {
-        tok.current_row += 1
+    if r == '\r' || r == '\n' {
+        if r != '\n' || !tok.previous_cr { tok.current_row += 1 }
         tok.current_col = 1
     } else {
         tok.current_col += 1
     }
+    tok.previous_cr = r == '\r'
     return r, err
 }
 

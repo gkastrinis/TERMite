@@ -2,7 +2,8 @@
 
 The tokenizer reads an `io.Stream` and returns one `Token` at a time. Each token
 has a `kind` from `Token_Kind` and a string `value`. It skips spaces, tabs, CR,
-LF, and `//` line comments.
+LF, and `//` line comments. CR, LF, and CRLF each advance one row and reset
+the column to 1. String values preserve the original line endings.
 
 ## Lexical rules
 

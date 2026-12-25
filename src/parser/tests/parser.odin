@@ -77,12 +77,21 @@ def unfinished(): foo(`
     reader := strings.Reader{s = input}
     p := parser.init(parser.Source{
         stream = strings.reader_to_stream(&reader),
-        lines = strings.split(input, "\n", allocator),
+        lines = parser.source_lines(input, allocator),
     }, allocator)
     program := parser.parse(&p)
     testing.expect_value(t, len(program.relations), 2)
     testing.expect(t, "kept" in program.relations && "last" in program.relations)
     if testing.expect_value(t, len(program.rules), 1) {
         testing.expect_value(t, program.rules[0].head[0].op, "good")
+    }
+}
+
+@(test)
+test_source_lines :: proc(t: ^testing.T) {
+    lines := parser.source_lines("a\rb\r\n\nc\r", context.temp_allocator)
+    if !testing.expect_value(t, len(lines), 5) { return }
+    for expected, i in ([?]string{"a", "b", "", "c", ""}) {
+        testing.expect_value(t, lines[i], expected)
     }
 }
