@@ -81,3 +81,16 @@ and returns an `.Error` expression. Some syntax errors still trigger assertions
 or panics. `parse_expr` does not check whether it consumed the entire input.
 
 `print_expr` and `print_program` are debug-oriented colored printers.
+
+## Expression fuzzing
+
+Run `odin test src/parser/tests` from the repository root. The expression test
+generates 500 valid expressions starting at seed 42. It checks node kinds,
+operators, values, child order and full input consumption. Each seed has its
+own random state and a budget of 20 grammar expansions beyond a simple leaf.
+
+To replay a failure, use the seed printed by the test. For example,
+
+```sh
+odin test src/parser/tests -define:FUZZ_SEED=51 -define:FUZZ_CASES=1
+```
