@@ -6,6 +6,4 @@
   </picture>
 </p>
 
-An experimental Datalog engine.
-
-Currently, at the stage of the compiler.
+An experimental Datalog engine. Getting there one term at a time.
