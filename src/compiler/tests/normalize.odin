@@ -6,16 +6,15 @@ import "core:testing"
 
 import compiler ".."
 import parser "../../parser"
-import "../../test_utils"
 
 rule_to_string :: proc(p: ^parser.Parser, rule: parser.Rule) -> string {
     builder := strings.builder_make(allocator = p.allocator)
     for arg, i in rule.head {
         if i > 0 { strings.write_string(&builder, ", ") }
-        strings.write_string(&builder, test_utils.to_string(p, arg))
+        strings.write_string(&builder, parser.expr_to_string(arg, p.allocator))
     }
     strings.write_string(&builder, ": ")
-    strings.write_string(&builder, test_utils.to_string(p, rule.body))
+    strings.write_string(&builder, parser.expr_to_string(rule.body, p.allocator))
     return strings.to_string(builder)
 }
 

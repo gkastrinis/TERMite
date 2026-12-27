@@ -1,14 +1,14 @@
-package tests
+#+private file
+package parser
 
+import "core:io"
 import vmem "core:mem/virtual"
 import "core:strings"
 import "core:testing"
 
-import parser ".."
-import "../../test_utils"
-
 @(test)
-test_expressions :: proc(t: ^testing.T) { arena: vmem.Arena
+test_expressions :: proc(t: ^testing.T) {
+    arena: vmem.Arena
     err := vmem.arena_init_growing(&arena)
     assert(err == nil)
     defer vmem.arena_destroy(&arena)
@@ -49,9 +49,10 @@ test_expressions :: proc(t: ^testing.T) { arena: vmem.Arena
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
 
-        p := parser.init(parser.Source{stream = stream, lines = parser.source_lines(input, allocator)}, allocator)
-        e := parser.parse_expr(&p)
-        actual := test_utils.to_string(&p, e)
+        p := init(Source{stream = stream, lines = source_lines(input, allocator)}, allocator)
+        e, ok := parse_expr(&p)
+        if !testing.expect(t, ok) { continue }
+        actual := expr_to_string(e, p.allocator)
         testing.expect_value(t, actual, expected)
     }
 }
@@ -77,11 +78,11 @@ def incomplete(): foo(1
 decl last()
 def unfinished(): foo(`
     reader := strings.Reader{s = input}
-    p := parser.init(parser.Source{
+    p := init(Source{
         stream = strings.reader_to_stream(&reader),
-        lines = parser.source_lines(input, allocator),
+        lines = source_lines(input, allocator),
     }, allocator)
-    program := parser.parse(&p)
+    program := parse(&p)
     testing.expect_value(t, len(program.relations), 2)
     testing.expect(t, "kept" in program.relations && "last" in program.relations)
     if testing.expect_value(t, len(program.rules), 1) {
@@ -91,9 +92,31 @@ def unfinished(): foo(`
 
 @(test)
 test_source_lines :: proc(t: ^testing.T) {
-    lines := parser.source_lines("α\rb\r\n\nc\r", context.temp_allocator)
+    lines := source_lines("α\rb\r\n\nc\r", context.temp_allocator)
     if !testing.expect_value(t, len(lines), 5) { return }
-    for expected, i in ([?]parser.Source_Line{{"α", 0}, {"b", 3}, {"", 6}, {"c", 7}, {"", 9}}) {
+    for expected, i in ([?]Source_Line{{"α", 0}, {"b", 3}, {"", 6}, {"c", 7}, {"", 9}}) {
         testing.expect_value(t, lines[i], expected)
+    }
+}
+
+@(test)
+test_stream_error_count :: proc(t: ^testing.T) {
+    fail_at_eof :: proc(data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From) -> (i64, io.Error) {
+        source := (^io.Stream)(data)
+        n, err := source.procedure(source.data, mode, p, offset, whence)
+        if err == .EOF { return n, .Unexpected_EOF }
+        return n, err
+    }
+
+    // The second input triggers a syntax error before the read fails during recovery.
+    for prefix, i in ([?]string{"def f(): partial", "def f(): , partial"}) {
+        reader := strings.Reader{s = prefix}
+        source := strings.reader_to_stream(&reader)
+        p := init(Source{
+            stream = io.Stream{procedure = fail_at_eof, data = &source},
+        }, context.temp_allocator)
+        program := parse(&p)
+        testing.expect_value(t, p.error_count, i+1)
+        testing.expect_value(t, len(program.rules), 0)
     }
 }

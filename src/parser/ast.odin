@@ -102,6 +102,44 @@ Paren_Color :: enum {
     White, Green, Magenta, Grey, Yellow, Cyan
 }
 
+// Returns a single-line expression with explicit grouping, allocated with allocator.
+expr_to_string :: proc(e: Expr, allocator: mem.Allocator) -> string {
+    buf := strings.builder_make(allocator = allocator)
+    write_compact_expr(&buf, e)
+    return strings.to_string(buf)
+}
+
+@private
+write_compact_expr :: proc(buf: ^strings.Builder, e: Expr) {
+    switch e.kind {
+    case .Error:
+        strings.write_string(buf, "<error>")
+    case .Int, .Str, .Var:
+        strings.write_string(buf, e.op)
+    case .Unary:
+        assert(len(e.args) == 1)
+        strings.write_byte(buf, '-')
+        write_compact_expr(buf, e.args[0])
+    case .Binary, .Or, .And, .Atom:
+        if e.kind == .Binary { assert(len(e.args) == 2) }
+        if e.kind == .Atom { strings.write_string(buf, e.op) }
+        strings.write_byte(buf, '(')
+        for arg, i in e.args {
+            if i > 0 {
+                if e.kind == .Atom {
+                    strings.write_string(buf, ", ")
+                } else {
+                    strings.write_byte(buf, ' ')
+                    strings.write_string(buf, e.op)
+                    strings.write_byte(buf, ' ')
+                }
+            }
+            write_compact_expr(buf, arg)
+        }
+        strings.write_byte(buf, ')')
+    }
+}
+
 print_expr :: proc(e: Expr, color: Paren_Color = .White, indent: int = 0) {
     buf: strings.Builder
     defer strings.builder_destroy(&buf)

@@ -11,5 +11,6 @@ main :: proc() {
         fmt.printf("usage: %v <file>", args[0])
         return
     }
-    compiler.compile_source(args[1], debug = true)
+    _, ok := compiler.compile_source(args[1], debug = true)
+    if !ok { os.exit(1) }
 }

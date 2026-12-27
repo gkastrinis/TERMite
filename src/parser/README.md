@@ -84,7 +84,7 @@ or panics. `parse_expr` does not check whether it consumed the entire input.
 
 ## Expression fuzzing
 
-Run `odin test src/parser/tests` from the repository root. The expression test
+Run `odin test src/parser` from the repository root. The expression test
 generates 500 valid expressions starting at seed 42. It checks node kinds,
 operators, values, child order and full input consumption. Each seed has its
 own random state and a budget of 20 grammar expansions beyond a simple leaf.
@@ -92,5 +92,5 @@ own random state and a budget of 20 grammar expansions beyond a simple leaf.
 To replay a failure, use the seed printed by the test. For example,
 
 ```sh
-odin test src/parser/tests -define:FUZZ_SEED=51 -define:FUZZ_CASES=1
+odin test src/parser -define:FUZZ_SEED=51 -define:FUZZ_CASES=1
 ```
