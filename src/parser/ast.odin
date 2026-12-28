@@ -5,6 +5,7 @@ import "core:mem"
 import "core:strings"
 
 import theme "../theme"
+import tokenizer "../tokenizer"
 
 Expr_Kind :: enum {
     // Expression with parser errors
@@ -26,6 +27,7 @@ Expr :: struct {
 
 Relation :: struct {
     name: string,
+    declared_at: tokenizer.Position,
     arity: u8,
     fields: [dynamic]string,
     types: [dynamic]string,

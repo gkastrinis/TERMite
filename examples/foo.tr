@@ -19,12 +19,6 @@
 // foo = (x, y): {(1, 2), (2, 3)}
 // ancestor = (x, y): parent(x, y)
 
-def foo(x, y): , bar(x, y)
-
-def foo():
-    bar(), x > 1 !=   2 * 10
-
-
 //def ancestor2 {
 //    {(x, y): parent(x, y)},
 //    {(x, z): ancestor2(x, y), parent(y, z)}

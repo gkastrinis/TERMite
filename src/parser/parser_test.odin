@@ -7,6 +7,29 @@ import "core:strings"
 import "core:testing"
 
 @(test)
+test_list_separators :: proc(t: ^testing.T) {
+    input := `decl missing(x:Int y:Int)
+decl trailing(x:Int,)
+decl repeated(x:Int,,y:Int)
+def missing(x y): true
+def trailing(x,): true
+def repeated(x,,y): true
+decl empty()
+decl pair(x:Int,y:Int)
+def pair(x,y): empty()`
+    reader := strings.Reader{s = input}
+    p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
+    program := parse(&p)
+    testing.expect_value(t, p.error_count, 6)
+    testing.expect_value(t, len(program.relations), 2)
+    testing.expect(t, "empty" in program.relations && "pair" in program.relations)
+    if testing.expect_value(t, len(program.rules), 1) {
+        testing.expect_value(t, program.rules[0].head[0].op, "pair")
+        testing.expect_value(t, len(program.rules[0].head[0].args), 2)
+    }
+}
+
+@(test)
 test_expressions :: proc(t: ^testing.T) {
     arena: vmem.Arena
     err := vmem.arena_init_growing(&arena)
@@ -73,7 +96,7 @@ def bad(): 1 + (@)
 def bad(): foo(1, @)
 def bad(): x <
     "αβ" < 3
-def bad(): x !def good(): true
+def kept_rule(): x !def good(): true
 def incomplete(): foo(1
 decl last()
 def unfinished(): foo(`
@@ -85,9 +108,20 @@ def unfinished(): foo(`
     program := parse(&p)
     testing.expect_value(t, len(program.relations), 2)
     testing.expect(t, "kept" in program.relations && "last" in program.relations)
-    if testing.expect_value(t, len(program.rules), 1) {
-        testing.expect_value(t, program.rules[0].head[0].op, "good")
+    if testing.expect_value(t, len(program.rules), 2) {
+        testing.expect_value(t, program.rules[0].head[0].op, "kept_rule")
+        testing.expect_value(t, program.rules[0].body.op, "x")
+        testing.expect_value(t, program.rules[1].head[0].op, "good")
     }
+}
+
+@(test)
+test_stray_token_between_rules :: proc(t: ^testing.T) {
+    reader := strings.Reader{s = "def first(): x !def second(): true"}
+    p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
+    program := parse(&p)
+    testing.expect_value(t, p.error_count, 1)
+    testing.expect_value(t, len(program.rules), 2)
 }
 
 @(test)
@@ -118,5 +152,17 @@ test_stream_error_count :: proc(t: ^testing.T) {
         program := parse(&p)
         testing.expect_value(t, p.error_count, i+1)
         testing.expect_value(t, len(program.rules), 0)
+    }
+}
+
+@(test)
+test_operand_ranges :: proc(t: ^testing.T) {
+    for input in ([?]string{"true", "false", "-x", "-x ^ 2"}) {
+        reader := strings.Reader{s = input}
+        p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
+        e, ok := parse_expr(&p)
+        if !testing.expect(t, ok) { continue }
+        testing.expect_value(t, e.first_token.range.start.offset, 0)
+        testing.expect_value(t, e.last_token.range.stop.offset, len(input))
     }
 }
