@@ -22,6 +22,7 @@ Parser :: struct {
 
     next_rule_id: u16,
     error_count: int,
+    diagnostic_output: ^strings.Builder,
 }
 
 init :: proc(source: Source, allocator: mem.Allocator) -> Parser {
@@ -45,11 +46,11 @@ parse :: proc(parser: ^Parser) -> Program {
         case .End_Of_File:
             return program
         case .Decl:
-            if !parse_decl(parser, &program) {
+            if !parse_decl(parser, &program, &t) {
                 synchronize(parser)
             }
         case .Def:
-            if !parse_rule(parser, &program) {
+            if !parse_rule(parser, &program, &t) {
                 synchronize(parser)
             }
         case :
@@ -98,11 +99,27 @@ synchronize :: proc(parser: ^Parser) {
 }
 
 @private
-expect_token :: proc(parser: ^Parser, kind: TK, message: string) -> (Token, bool) {
+expect_token :: proc(parser: ^Parser, kind: TK, message: string, anchor: ^Token = nil) -> (Token, bool) {
     t := peek_token(parser)
     if t.kind == kind { return next_token(parser), true }
-    report_parse_error(parser, t, message)
+    report_expected(parser, t, message, anchor)
     return {}, false
+}
+
+@private
+after :: proc(t: Token) -> Token {
+    insertion := t
+    insertion.range.start = insertion.range.stop
+    return insertion
+}
+
+@private
+report_expected :: proc(parser: ^Parser, t: Token, message: string, anchor: ^Token) {
+    if anchor != nil && is_top_level_token(t) {
+        report_parse_error(parser, after(anchor^), message)
+    } else {
+        report_parse_error(parser, t, message)
+    }
 }
 
 @private
@@ -161,8 +178,8 @@ precedence :: proc(t: Token) -> int {
 ///////////////////////////////////////////////////////////////
 
 @private
-parse_decl :: proc(parser: ^Parser, program: ^Program) -> bool {
-    t := expect_token(parser, .Identifier, "Expected relation name") or_return
+parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool {
+    t := expect_token(parser, .Identifier, "Expected relation name", keyword) or_return
     if previous, exists := program.relations[t.value]; exists {
         pos := previous.declared_at
         hint := fmt.tprintf("Previously declared at (%v:%v)", pos.row, pos.col)
@@ -174,14 +191,14 @@ parse_decl :: proc(parser: ^Parser, program: ^Program) -> bool {
     rel.fields = make([dynamic]string, 0, 0, program.allocator)
     rel.types = make([dynamic]string, 0, 0, program.allocator)
 
-    _ = expect_token(parser, .Left_Paren, "Expected '('") or_return
+    t = expect_token(parser, .Left_Paren, "Expected '('", &t) or_return
     for peek_token(parser).kind != .Right_Paren {
         if rel.arity > 0 {
-            _ = expect_token(parser, .Comma, "Expected ',' or ')'") or_return
+            t = expect_token(parser, .Comma, "Expected ',' or ')'", &t) or_return
         }
-        name := expect_token(parser, .Identifier, "Expected field name") or_return
-        _ = expect_token(parser, .Colon, "Expected ':'") or_return
-        t = expect_token(parser, .Identifier, "Expected field type") or_return
+        name := expect_token(parser, .Identifier, "Expected field name", &t) or_return
+        t = expect_token(parser, .Colon, "Expected ':'", &name) or_return
+        t = expect_token(parser, .Identifier, "Expected field type", &t) or_return
 
         append(&rel.fields, name.value)
         append(&rel.types, t.value)
@@ -193,18 +210,19 @@ parse_decl :: proc(parser: ^Parser, program: ^Program) -> bool {
 }
 
 @private
-parse_rule :: proc(parser: ^Parser, program: ^Program) -> bool {
+parse_rule :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool {
     rule := Rule{id = parser.next_rule_id + 1}
     rule.head = make([dynamic]Expr, 0, 1, parser.allocator)
+    anchor := keyword^
     for {
-        atom := parse_operand(parser, .Atom_Only) or_return
+        atom := parse_operand(parser, .Atom_Only, &anchor) or_return
         append(&rule.head, atom)
-        t := peek_token(parser)
-        if t.kind != .Comma { break }
-        next_token(parser)
+        anchor = atom.last_token
+        if peek_token(parser).kind != .Comma { break }
+        anchor = next_token(parser)
     }
-    _ = expect_token(parser, .Colon, "Expected ':'") or_return
-    rule.body = parse_expr(parser) or_return
+    t := expect_token(parser, .Colon, "Expected ':'", &anchor) or_return
+    rule.body = parse_expr(parser, anchor = &t) or_return
     parser.next_rule_id = rule.id
     append(&program.rules, rule)
     return true
@@ -214,9 +232,10 @@ parse_rule :: proc(parser: ^Parser, program: ^Program) -> bool {
 parse_expr :: proc(
     parser: ^Parser,
     min_prec: int = 0,
-    mode: Operand_Mode = .Any
+    mode: Operand_Mode = .Any,
+    anchor: ^Token = nil,
 ) -> (expr: Expr, ok: bool) {
-    lhs := parse_operand(parser, mode) or_return
+    lhs := parse_operand(parser, mode, anchor) or_return
     return parse_expr_rhs(parser, lhs, min_prec, mode)
 }
 
@@ -228,18 +247,36 @@ Operand_Mode :: enum {
 }
 
 @private
-parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> (expr: Expr, ok: bool) {
+parse_operand :: proc(
+    parser: ^Parser,
+    mode: Operand_Mode,
+    anchor: ^Token = nil,
+    info: tokenizer.Range = {},
+) -> (expr: Expr, ok: bool) {
     t := peek_token(parser)
     if t.kind == .Error {
         report_parse_error(parser, t)
         return {}, false
     }
-    if is_top_level_token(t) {
-        report_parse_error(parser, t, "Expected operand")
+    if mode == .Atom_Only && t.kind != .Identifier && t.kind != .True && t.kind != .False {
+        report_expected(parser, t, "Expected rule head", anchor)
         return {}, false
     }
-    if mode == .Atom_Only && t.kind != .Identifier && t.kind != .True && t.kind != .False {
-        report_parse_error(parser, t, "Expected rule head")
+    if is_top_level_token(t) || t.kind == .Right_Paren {
+        if anchor != nil {
+            message := "Expected rule body"
+            if anchor.kind != .Colon {
+                message = fmt.tprintf("Expected expression after '%v'", anchor.value)
+            }
+            location := anchor^
+            delimiters :: bit_set[TK]{.Left_Paren, .Comma, .Colon}
+            if is_top_level_token(t) && anchor.kind in delimiters {
+                location = after(anchor^)
+            }
+            report_parse_error(parser, location, message, info)
+        } else {
+            report_parse_error(parser, t, "Expected expression")
+        }
         return {}, false
     }
     next_token(parser)
@@ -259,27 +296,28 @@ parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> (expr: Expr, ok: b
             report_parse_error(parser, t, "Unexpected nested atom")
             return {}, false
         }
-        _ = expect_token(parser, .Left_Paren, "Expected '('") or_return
+        anchor := expect_token(parser, .Left_Paren, "Expected '('", &t) or_return
         atom := make_expr(parser.allocator, .Atom, t.value)
         for peek_token(parser).kind != .Right_Paren {
             if len(atom.args) > 0 {
-                _ = expect_token(parser, .Comma, "Expected ',' or ')'") or_return
+                last := &atom.args[len(atom.args)-1].last_token
+                anchor = expect_token(parser, .Comma, "Expected ',' or ')'", last) or_return
             }
-            e := parse_expr(parser, ARITHMETIC_PREC, .No_Atom) or_return
+            e := parse_expr(parser, ARITHMETIC_PREC, .No_Atom, &anchor) or_return
             append(&atom.args, e)
         }
         atom.first_token, atom.last_token = t, next_token(parser)
         return atom, true
 
     case .Left_Paren:
-        e := parse_expr(parser, 0, mode) or_return
-        t2 := expect_token(parser, .Right_Paren, "Expected ')'") or_return
+        e := parse_expr(parser, 0, mode, &t) or_return
+        t2 := expect_token(parser, .Right_Paren, "Expected ')'", &e.last_token) or_return
         e.first_token, e.last_token = t, t2
         return e, true
 
     case .Minus:
         // The precedence level of the unary minus
-        base := parse_expr(parser, UNARY_PREC + 1, mode) or_return
+        base := parse_expr(parser, UNARY_PREC + 1, mode, &t) or_return
         e := make_expr(parser.allocator, .Unary, "--", base)
         e.first_token, e.last_token = t, base.last_token
         return e, true
@@ -290,7 +328,11 @@ parse_operand :: proc(parser: ^Parser, mode: Operand_Mode) -> (expr: Expr, ok: b
         return Expr{kind = .Atom, op = "$false", first_token = t, last_token = t}, true
 
     case:
-        report_parse_error(parser, t, "Unexpected symbol")
+        if anchor != nil && anchor.kind == .Left_Paren {
+            report_parse_error(parser, anchor^, "Expected expression after '('")
+        } else {
+            report_parse_error(parser, t, "Unexpected symbol")
+        }
         return {}, false
     }
 }
@@ -319,7 +361,7 @@ parse_expr_rhs :: proc(
         if is_non_associative(lookahead) { non_assoc_found = true }
 
         op := next_token(parser)
-        rhs := parse_operand(parser, mode) or_return
+        rhs := parse_operand(parser, mode, &op, lhs.first_token.range) or_return
         lookahead = peek_token(parser)
         for {
             op_prec := precedence(op)
@@ -380,7 +422,13 @@ report_parse_error :: proc(
     }
     buf: strings.Builder
     defer strings.builder_destroy(&buf)
-    defer { theme.print_error("Syntax error", strings.to_string(buf)) }
+    defer {
+        if parser.diagnostic_output != nil {
+            fmt.sbprintln(parser.diagnostic_output, strings.to_string(buf))
+        } else {
+            theme.print_error("Syntax error", strings.to_string(buf))
+        }
+    }
     fmt.sbprintf(&buf, "%s%s%s(%v:%v)%s %s",
         theme.FILE, parser.source.name, theme.LOCATION, first.row, first.col, theme.RESET, message)
 
