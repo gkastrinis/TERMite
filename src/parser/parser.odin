@@ -1,9 +1,7 @@
 package parser
 
 import "core:fmt"
-import "core:io"
 import "core:mem"
-import "core:os"
 import "core:strings"
 
 import tokenizer "../tokenizer"
@@ -13,18 +11,6 @@ import theme "../theme"
 Token :: tokenizer.Token
 @private
 TK :: tokenizer.Token_Kind
-
-Source_Line :: struct {
-    text: string,
-    offset: int,
-}
-
-Source :: struct {
-    name: string,
-    lines: []Source_Line,
-    stream: io.Stream,
-    _reader: ^strings.Reader,
-}
 
 Parser :: struct {
     source: Source,
@@ -36,38 +22,6 @@ Parser :: struct {
 
     next_rule_id: u16,
     error_count: int,
-}
-
-// Keep diagnostic lines aligned with tokenizer rows without changing string literals.
-source_lines :: proc(text: string, allocator: mem.Allocator) -> []Source_Line {
-    lines := make([dynamic]Source_Line, allocator)
-    start := 0
-    for i := 0; i < len(text); i += 1 {
-        if text[i] != '\r' && text[i] != '\n' { continue }
-        append(&lines, Source_Line{text[start:i], start})
-        if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' { i += 1 }
-        start = i+1
-    }
-    append(&lines, Source_Line{text[start:], start})
-    return lines[:]
-}
-
-parse_source :: proc(path: string, allocator: mem.Allocator) -> (Source, bool) {
-    source_bytes, err := os.read_entire_file(path, allocator)
-    if err != nil {
-        fmt.eprintln("could not read file:", path, err)
-        return {}, false
-    }
-    source_text := string(source_bytes)
-    reader := new(strings.Reader, allocator)
-    strings.reader_init(reader, source_text)
-
-    return Source{
-        name = path,
-        lines = source_lines(source_text, allocator),
-        stream = strings.reader_to_stream(reader),
-        _reader = reader,
-    }, true
 }
 
 init :: proc(source: Source, allocator: mem.Allocator) -> Parser {
@@ -105,16 +59,6 @@ parse :: proc(parser: ^Parser) -> Program {
     }
 }
 
-@private
-parse_expr :: proc(
-    parser: ^Parser,
-    min_prec: int = 0,
-    mode: Operand_Mode = .Any
-) -> (expr: Expr, ok: bool) {
-    lhs := parse_operand(parser, mode) or_return
-    return parse_expr_rhs(parser, lhs, min_prec, mode)
-}
-
 ///////////////////////////////////////////////////////////////
 
 @private
@@ -143,6 +87,22 @@ next_token :: proc(parser: ^Parser) -> Token {
         ))
     }
     return t
+}
+
+// Keep the next declaration or rule available for the top-level loop.
+@private
+synchronize :: proc(parser: ^Parser) {
+    for !is_top_level_token(peek_token(parser)) {
+        next_token(parser)
+    }
+}
+
+@private
+expect_token :: proc(parser: ^Parser, kind: TK, message: string) -> (Token, bool) {
+    t := peek_token(parser)
+    if t.kind == kind { return next_token(parser), true }
+    report_parse_error(parser, t, message)
+    return {}, false
 }
 
 @private
@@ -200,22 +160,6 @@ precedence :: proc(t: Token) -> int {
 
 ///////////////////////////////////////////////////////////////
 
-// Keep the next declaration or rule available for the top-level loop.
-@private
-synchronize :: proc(parser: ^Parser) {
-    for !is_top_level_token(peek_token(parser)) {
-        next_token(parser)
-    }
-}
-
-@private
-expect_token :: proc(parser: ^Parser, kind: TK, message: string) -> (Token, bool) {
-    t := peek_token(parser)
-    if t.kind == kind { return next_token(parser), true }
-    report_parse_error(parser, t, message)
-    return {}, false
-}
-
 @private
 parse_decl :: proc(parser: ^Parser, program: ^Program) -> bool {
     t := expect_token(parser, .Identifier, "Expected relation name") or_return
@@ -264,6 +208,16 @@ parse_rule :: proc(parser: ^Parser, program: ^Program) -> bool {
     parser.next_rule_id = rule.id
     append(&program.rules, rule)
     return true
+}
+
+@private
+parse_expr :: proc(
+    parser: ^Parser,
+    min_prec: int = 0,
+    mode: Operand_Mode = .Any
+) -> (expr: Expr, ok: bool) {
+    lhs := parse_operand(parser, mode) or_return
+    return parse_expr_rhs(parser, lhs, min_prec, mode)
 }
 
 @private

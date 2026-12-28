@@ -17,9 +17,10 @@
 // def bad(): x !
 // def good(): true
 
-def f(x y): true
-def f(x,): true
-decl a(x:Int,,y:Int)
+// def f(x y): true
+// def f(x,): true
+// decl a(x:Int,,y:Int)
+//
+// decl foo(x:Int)
+// decl foo(y:Int)
 
-decl foo(x:Int)
-decl foo(y:Int)

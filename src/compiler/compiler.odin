@@ -33,7 +33,7 @@ passes := [?]Pass{
 }
 
 compile_source :: proc(path: string, debug := false) -> (c: Compiler, ok: bool) {
-    source := parser.parse_source(path, context.allocator) or_return
+    source := parser.load_source(path, context.allocator) or_return
 
     p := parser.init(source, context.allocator)
     program := parser.parse(&p)
