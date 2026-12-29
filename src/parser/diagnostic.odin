@@ -26,8 +26,25 @@ diagnostic_span :: proc(source: Source, span: tokenizer.Range) -> (string, int, 
     return line.text, lo, hi, has_span
 }
 
+@private
+write_source_segment :: proc(buf: ^strings.Builder, text: string, column: int) -> int {
+    TAB_WIDTH :: 4
+    col := column
+    for r in text {
+        if r == '\t' {
+            spaces := TAB_WIDTH - col % TAB_WIDTH
+            for _ in 0..<spaces { strings.write_byte(buf, ' ') }
+            col += spaces
+        } else {
+            strings.write_rune(buf, r)
+            col += 1
+        }
+    }
+    return col
+}
+
 render_diagnostic :: proc(source: Source, d: Diagnostic) {
-    first, last := d.primary.start, d.primary.stop
+    first := d.primary.start
     line, lo, hi, has_span := diagnostic_span(source, d.primary)
     label := d.kind == .Input ? "Input error" : "Syntax error"
     buf: strings.Builder
@@ -37,16 +54,21 @@ render_diagnostic :: proc(source: Source, d: Diagnostic) {
         theme.FILE, source.name, theme.LOCATION, first.row, first.col, theme.RESET, d.message)
 
     if d.kind == .Input || !has_span { return }
-    fmt.sbprintf(&buf, "\n%s%s%s%s%s\n", line[:lo], theme.ERROR, line[lo:hi], theme.RESET, line[hi:])
-
-    start, stop := int(first.col)-1, int(last.col)-1
-    space_stop := start
-    if d.secondary != (tokenizer.Range{}) {
-        anchor := d.secondary.start
-        if anchor.row == first.row && anchor.col > 0 && anchor.col < first.col {
-            space_stop = int(anchor.col)-1
-        }
+    anchor := d.secondary.start
+    split := lo
+    if anchor.row == first.row && anchor.col > 0 && anchor.col < first.col {
+        split = clamp(lo - (first.offset - anchor.offset), 0, lo)
     }
+
+    strings.write_byte(&buf, '\n')
+    space_stop := write_source_segment(&buf, line[:split], 0)
+    start := write_source_segment(&buf, line[split:lo], space_stop)
+    strings.write_string(&buf, theme.ERROR)
+    stop := write_source_segment(&buf, line[lo:hi], start)
+    strings.write_string(&buf, theme.RESET)
+    write_source_segment(&buf, line[hi:], stop)
+    strings.write_byte(&buf, '\n')
+
     for i in 0..< space_stop { fmt.sbprint(&buf, ' ') }
     fmt.sbprint(&buf, theme.ERROR)
     for i in space_stop..<start { fmt.sbprint(&buf, '~') }
