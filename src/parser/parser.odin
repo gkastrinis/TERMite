@@ -86,7 +86,7 @@ next_token :: proc(parser: ^Parser) -> Token {
         append(&parser.diagnostics, Diagnostic{
             kind = .Input,
             message = fmt.aprintf("Failed to read source (%v)", t.stream_error, allocator = parser.allocator),
-            primary = after(t),
+            primary = token_end(t),
         })
     }
     return t
@@ -113,10 +113,30 @@ expect_token :: proc(parser: ^Parser, kind: TK, diag: Diagnostic) -> (Token, boo
 }
 
 @private
-after :: proc(t: Token) -> tokenizer.Range {
-    insertion := t.range
-    insertion.start = insertion.stop
-    return insertion
+token_end :: proc(t: Token) -> tokenizer.Range {
+    return {start = t.range.stop, stop = t.range.stop}
+}
+
+@private
+after :: proc(parser: ^Parser, t: Token) -> tokenizer.Range {
+    stop := t.range.stop
+    row := int(stop.row) - 1
+    if row >= 0 && row < len(parser.source.lines) {
+        line := parser.source.lines[row]
+        i := stop.offset - line.offset
+        if i >= 0 && i < len(line.text) && line.text[i] != ' ' && line.text[i] != '\t' {
+            return t.range
+        }
+    }
+    return token_end(t)
+}
+
+// If the next token can follow the missing one, mark the insertion site.
+@private
+expected_range :: proc(parser: ^Parser, anchor: Token, following: bit_set[TK]) -> tokenizer.Range {
+    t := peek_token(parser)
+    if is_top_level_token(t) || t.kind in following { return after(parser, anchor) }
+    return t.range
 }
 
 @private
@@ -176,7 +196,7 @@ precedence :: proc(t: Token) -> int {
 
 @private
 parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool {
-    diag := Diagnostic{message = "Expected relation name", primary = after(keyword^)}
+    diag := Diagnostic{message = "Expected relation name", primary = expected_range(parser, keyword^, {.Left_Paren})}
     t := expect_token(parser, .Identifier, diag) or_return
     if previous, exists := program.relations[t.value]; exists {
         pos := previous.declared_at
@@ -193,18 +213,18 @@ parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool 
     rel.fields = make([dynamic]string, 0, 0, program.allocator)
     rel.types = make([dynamic]string, 0, 0, program.allocator)
 
-    diag = Diagnostic{message = "Expected '('", primary = after(t)}
+    diag = Diagnostic{message = "Expected '('", primary = after(parser, t)}
     t = expect_token(parser, .Left_Paren, diag) or_return
     for peek_token(parser).kind != .Right_Paren {
         if rel.arity > 0 {
-            diag = Diagnostic{message = "Expected ',' or ')'", primary = t.range}
+            diag = Diagnostic{message = "Expected ',' or ')'", primary = after(parser, t)}
             t = expect_token(parser, .Comma, diag) or_return
         }
-        diag = Diagnostic{message = "Expected field name", primary = after(t)}
+        diag = Diagnostic{message = "Expected field name", primary = expected_range(parser, t, {.Colon, .Right_Paren})}
         name := expect_token(parser, .Identifier, diag) or_return
-        diag = Diagnostic{message = "Expected ':'", primary = after(name)}
+        diag = Diagnostic{message = "Expected ':'", primary = expected_range(parser, name, {.Identifier})}
         t = expect_token(parser, .Colon, diag) or_return
-        diag = Diagnostic{message = "Expected field type", primary = after(t)}
+        diag = Diagnostic{message = "Expected field type", primary = expected_range(parser, t, {.Comma, .Right_Paren})}
         t = expect_token(parser, .Identifier, diag) or_return
 
         append(&rel.fields, name.value)
@@ -222,16 +242,17 @@ parse_rule :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool 
     rule.head = make([dynamic]Expr, 0, 1, parser.allocator)
     anchor := keyword^
     for {
-        diag := Diagnostic{message = "Expected relation", primary = after(anchor)}
+        diag := Diagnostic{message = "Expected relation", primary = after(parser, anchor)}
         atom := parse_operand(parser, .Atom_Only, diag) or_return
         append(&rule.head, atom)
         anchor = atom.last_token
         if peek_token(parser).kind != .Comma { break }
         anchor = next_token(parser)
     }
-    diag := Diagnostic{message = "Expected ':'", primary = after(anchor)}
+    diag := Diagnostic{message = "Expected ':'", primary = expected_range(parser, anchor,
+        {.Int, .Str, .Identifier, .Left_Paren, .Minus, .True, .False})}
     t := expect_token(parser, .Colon, diag) or_return
-    diag = Diagnostic{message = "Expected rule body", primary = after(t)}
+    diag = Diagnostic{message = "Expected rule body", primary = after(parser, t)}
     rule.body = parse_expr(parser, 0, .Any, diag) or_return
     parser.next_rule_id = rule.id
     append(&program.rules, rule)
@@ -297,17 +318,17 @@ parse_operand :: proc(
             })
             return {}, false
         }
-        diag := Diagnostic{message = "Expected '('", primary = t.range}
+        diag := Diagnostic{message = "Expected '('", primary = after(parser, t)}
         anchor := expect_token(parser, .Left_Paren, diag) or_return
         atom := make_expr(parser.allocator, .Atom, t.value)
         for peek_token(parser).kind != .Right_Paren {
             if len(atom.args) > 0 {
                 last := &atom.args[len(atom.args)-1].last_token
-                diag = Diagnostic{message = "Expected ',' or ')'", primary = after(last^)}
+                diag = Diagnostic{message = "Expected ',' or ')'", primary = after(parser, last^)}
                 anchor = expect_token(parser, .Comma, diag) or_return
             }
             message := fmt.aprintf("Expected expression after '%v'", anchor.value, allocator = parser.allocator)
-            diag := Diagnostic{message = message, primary = anchor.range}
+            diag := Diagnostic{message = message, primary = after(parser, anchor)}
             e := parse_expr(parser, ARITHMETIC_PREC, .No_Atom, diag) or_return
             append(&atom.args, e)
         }
@@ -315,9 +336,9 @@ parse_operand :: proc(
         return atom, true
 
     case .Left_Paren:
-        diag := Diagnostic{message = "Expected expression after '('", primary = after(t)}
+        diag := Diagnostic{message = "Expected expression after '('", primary = after(parser, t)}
         e := parse_expr(parser, 0, mode, diag) or_return
-        diag = Diagnostic{message = "Expected ')'", primary = after(e.last_token)}
+        diag = Diagnostic{message = "Expected ')'", primary = after(parser, e.last_token)}
         t2 := expect_token(parser, .Right_Paren, diag) or_return
         e.first_token, e.last_token = t, t2
         return e, true
@@ -364,7 +385,7 @@ parse_expr_rhs :: proc(
                 message = "Unsupported comparison chaining",
                 primary = lookahead.range,
                 secondary = lhs.first_token.range,
-                hint = "Break them up!",
+                hint = "Separate the comparisons with a comma, as in x < y, y < z.",
             })
             return {}, false
         }

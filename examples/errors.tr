@@ -44,6 +44,8 @@ def wat(x) : (
 
 def wat(x) : foo(x,)
 
+def wat(x) : foo(x,    )
+
 def f(): (x
 
 def
