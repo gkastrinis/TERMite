@@ -8,9 +8,20 @@ import tokenizer "../tokenizer"
 Diagnostic :: struct {
     kind: enum {Syntax, Input},
     message: string,
+    argument: string, // Optional format argument consumed when recording the diagnostic.
     primary: tokenizer.Range,
     secondary: tokenizer.Range,
     hint: string,
+}
+
+@private
+record_diagnostic :: proc(parser: ^Parser, diagnostic: Diagnostic) {
+    d := diagnostic
+    if d.argument != "" {
+        d.message = fmt.aprintf(d.message, d.argument, allocator = parser.allocator)
+        d.argument = ""
+    }
+    append(&parser.diagnostics, d)
 }
 
 @private

@@ -55,7 +55,7 @@ parse :: proc(parser: ^Parser) -> Program {
             report_lexer_error(parser, t)
             synchronize(parser)
         case :
-            append(&parser.diagnostics, Diagnostic{
+            record_diagnostic(parser, Diagnostic{
                 message = "Expected def or decl",
                 primary = t.range,
             })
@@ -83,7 +83,7 @@ next_token :: proc(parser: ^Parser) -> Token {
     }
     t := tokenizer.next_token(&parser.tok)
     if t.error_kind == .Stream_Error {
-        append(&parser.diagnostics, Diagnostic{
+        record_diagnostic(parser, Diagnostic{
             kind = .Input,
             message = fmt.aprintf("Failed to read source (%v)", t.stream_error, allocator = parser.allocator),
             primary = token_end(t),
@@ -107,7 +107,7 @@ expect_token :: proc(parser: ^Parser, kind: TK, diag: Diagnostic) -> (Token, boo
     if t.kind == .Error {
         report_lexer_error(parser, t)
     } else {
-        append(&parser.diagnostics, diag)
+        record_diagnostic(parser, diag)
     }
     return {}, false
 }
@@ -200,11 +200,10 @@ parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: ^Token) -> bool 
     t := expect_token(parser, .Identifier, diag) or_return
     if previous, exists := program.relations[t.value]; exists {
         pos := previous.declared_at
-        hint := fmt.aprintf("Previously declared at (%v:%v)", pos.row, pos.col, allocator = parser.allocator)
-        append(&parser.diagnostics, Diagnostic{
+        record_diagnostic(parser, Diagnostic{
             message = "Relation already declared",
             primary = t.range,
-            hint = hint,
+            hint = fmt.aprintf("Previously declared at (%v:%v)", pos.row, pos.col, allocator = parser.allocator)
         })
         return false
     }
@@ -291,11 +290,11 @@ parse_operand :: proc(
     if mode == .Atom_Only && t.kind != .Identifier && t.kind != .True && t.kind != .False {
         diag := diagnostic
         if !is_top_level_token(t) { diag.primary = t.range }
-        append(&parser.diagnostics, diag)
+        record_diagnostic(parser, diag)
         return {}, false
     }
     if is_top_level_token(t) || t.kind == .Right_Paren {
-        append(&parser.diagnostics, diagnostic)
+        record_diagnostic(parser, diagnostic)
         return {}, false
     }
     next_token(parser)
@@ -312,7 +311,7 @@ parse_operand :: proc(
             return Expr{kind = .Var, op = t.value, first_token = t, last_token = t}, true
         }
         if mode == .No_Atom {
-            append(&parser.diagnostics, Diagnostic{
+            record_diagnostic(parser, Diagnostic{
                 message = "Unexpected nested atom",
                 primary = t.range,
             })
@@ -327,8 +326,11 @@ parse_operand :: proc(
                 diag = Diagnostic{message = "Expected ',' or ')'", primary = after(parser, last^)}
                 anchor = expect_token(parser, .Comma, diag) or_return
             }
-            message := fmt.aprintf("Expected expression after '%v'", anchor.value, allocator = parser.allocator)
-            diag := Diagnostic{message = message, primary = after(parser, anchor)}
+            diag := Diagnostic{
+                message = "Expected expression after '%v'",
+                argument = anchor.value,
+                primary = after(parser, anchor),
+            }
             e := parse_expr(parser, ARITHMETIC_PREC, .No_Atom, diag) or_return
             append(&atom.args, e)
         }
@@ -357,7 +359,7 @@ parse_operand :: proc(
         return Expr{kind = .Atom, op = "$false", first_token = t, last_token = t}, true
 
     case:
-        append(&parser.diagnostics, Diagnostic{
+        record_diagnostic(parser, Diagnostic{
             message = fmt.aprintf("Unexpected '%v'", t.value, allocator = parser.allocator),
             primary = t.range,
         })
@@ -381,7 +383,7 @@ parse_expr_rhs :: proc(
             return lhs, true
         }
         if non_assoc_found && is_non_associative(lookahead) {
-            append(&parser.diagnostics, Diagnostic{
+            record_diagnostic(parser, Diagnostic{
                 message = "Unsupported comparison chaining",
                 primary = lookahead.range,
                 secondary = lhs.first_token.range,
@@ -393,8 +395,8 @@ parse_expr_rhs :: proc(
 
         op := next_token(parser)
         diag := Diagnostic{
-            message = fmt.aprintf("Expected expression after '%v'",
-                op.value, allocator = parser.allocator),
+            message = "Expected expression after '%v'",
+            argument = op.value,
             primary = op.range,
             secondary = lhs.first_token.range
         }
@@ -446,5 +448,5 @@ report_lexer_error :: proc(parser: ^Parser, t: Token) {
             message = fmt.aprintf("%s %q", message, line[lo:hi], allocator = parser.allocator)
         }
     }
-    append(&parser.diagnostics, Diagnostic{message = message, primary = t.range})
+    record_diagnostic(parser, Diagnostic{message = message, primary = t.range})
 }
