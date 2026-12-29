@@ -1,0 +1,104 @@
+:root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f7fa, #10151d);
+    --card: light-dark(white, #18212c);
+    --line: light-dark(#d7dee7, #354254);
+    --muted: light-dark(#506078, #a4b3c9);
+    --accent: light-dark(#155bc0, #88bbff);
+}
+body {
+    margin: auto;
+    max-width: 76rem;
+    padding: 2rem;
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 3rem;
+    background: var(--bg);
+    color: light-dark(#172337, #e1e9f4);
+    font: 1rem/1.5 system-ui, sans-serif;
+}
+nav { position: sticky; top: 2rem; align-self: start; max-height: 85vh; overflow: auto }
+nav strong { display: block; font-size: 1.4rem }
+nav small { display: block; margin-bottom: 1rem }
+a, b { color: var(--accent) }
+nav a { display: block; padding: .5rem; border-radius: .4rem; text-decoration: none }
+nav a:hover, a:focus-visible { background: var(--card); text-decoration: underline }
+section, article { scroll-margin: 1rem }
+section { margin-bottom: 3rem; overflow-wrap: anywhere }
+h1, h2 { margin: 0; font-size: 1.4rem }
+h2 { display: flex; justify-content: space-between; align-items: baseline }
+small, p { color: var(--muted); font: .9rem/1.6 ui-monospace, monospace }
+h3 { font-size: 1rem; font-weight: 600; margin: 1rem 0 }
+article, pre {
+    border: 1px solid var(--line);
+    background: var(--card);
+    padding: 1rem;
+    border-radius: .6rem;
+    margin: .75rem 0;
+    break-inside: avoid;
+}
+pre { white-space: pre-wrap; font: .95rem/1.65 ui-monospace, monospace }
+article { position: relative; padding-bottom: 1rem }
+article pre { border: none; padding: 0; margin: 0 }
+article small {
+    position: absolute;
+    bottom: 0;
+    right: .6rem;
+    transform: translateY(25%);
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    padding: 0 .4rem;
+    font-size: .75rem;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+article:target { outline: 2px solid var(--accent) }
+section:target > :is(h1,h2) { color: var(--accent) }
+em { color: light-dark(#087354, #73ddbb); font-style: normal }
+var { color: light-dark(#833c9b, #dca2f7); font-style: normal }
+pre strong { color: light-dark(#aa450c, #ffae75) }
+@media (max-width: 48rem), print {
+    body { display: block; padding: 1rem }
+    nav { position: static; margin-bottom: 2rem }
+    nav a { display: inline-block }
+}
+
+body.interactive { display: block; max-width: 96rem; padding-block: 0 2rem }
+header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line) }
+.toolbar { display: flex; align-items: center; gap: .75rem; padding: 1rem 0 }
+.toolbar span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted) }
+button, select {
+    background: var(--card);
+    color: inherit;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    padding: .5rem .75rem;
+    font: inherit;
+    cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--accent) }
+select { width: 100%; font-weight: 600 }
+header p { margin: .5rem 0 .75rem; font-size: .82rem }
+.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; overflow-wrap: anywhere }
+.single .columns { grid-template-columns: minmax(0, 1fr) }
+#viewer section > :is(h1, h2, p) { display: none }
+pre[data-relation] {
+    background: transparent;
+    border: 0;
+    padding: .125rem 0;
+    margin: 0;
+}
+.row + .row:has(article) { border-top: 1px solid var(--line) }
+article:focus { outline: 2px solid var(--accent) }
+@media (max-width: 48rem) {
+    body.interactive { padding-inline: .5rem }
+    .columns, .toolbar { gap: .5rem }
+    article { padding: .5rem .5rem 1rem }
+    button, select, pre { padding: .5rem; font-size: .85rem }
+    header p { font-size: .72rem }
+}
+@media print {
+    header { position: static }
+    button { display: none }
+}
