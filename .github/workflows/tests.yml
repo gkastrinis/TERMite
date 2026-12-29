@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: laytan/setup-odin@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test tokenizer
+        run: odin test src/tokenizer/tests
+
+      - name: Test parser
+        if: ${{ !cancelled() }}
+        run: odin test src/parser
+
+      - name: Test compiler
+        if: ${{ !cancelled() }}
+        run: odin test src/compiler/tests
