@@ -1,8 +1,11 @@
 # Tokenizer
 
-The tokenizer reads an `io.Stream` and returns one `Token` at a time. Each token
-has a `kind` from `Token_Kind` and a string `value`. It skips spaces, tabs, CR,
-LF, and `//` line comments. CR, LF, and CRLF each advance one row and reset
+Initialize the tokenizer with `tok := tokenizer.init(stream, allocator)` using
+an `io.Stream`. Each call to `tokenizer.next_token(&tok)` returns one `Token`.
+Each token has a `kind` from `Token_Kind` and a string `value`.
+
+The tokenizer skips spaces, tabs, CR, LF, and `//` line comments.
+CR, LF, and CRLF each advance one row and reset
 the column to 1. String values preserve the original line endings.
 
 Token ranges are half-open. Slice the original input with
@@ -54,9 +57,10 @@ call resumes after the offending input. A lone `!` consumes only itself, so
 `!def` yields an error followed by `Def`. An unterminated string consumes the
 remaining input and the next call returns EOF.
 
-A malformed string or line comment produces one `Invalid_UTF8` error for the
-whole construct if it contains invalid bytes. Scanning resumes after the closing
-quote or line ending. A correctly encoded U+FFFD is valid UTF-8.
+A string or line comment containing invalid bytes produces one `Invalid_UTF8`
+error for the whole construct. Scanning resumes after the closing quote or
+line ending. If the string reaches EOF without a closing quote, `Invalid_UTF8`
+takes precedence over `Unterminated_String`. A correctly encoded U+FFFD is valid UTF-8.
 
 Ordinary EOF produces `End_Of_File`. Other read failures produce one `Error`
 token with the original `io.Error` in `stream_error`. If a read fails during
@@ -66,8 +70,8 @@ unset and allow tokenization to continue.
 
 ## Parser compatibility
 
-The tokenizer recognizes `true` and `false` as keyword tokens. The parser skips malformed input until it reaches the next
-`def`, `decl` or EOF.
+The [parser](../parser/README.md) treats the `True` and `False` tokens as
+atoms named `$true` and `$false`.
 
 ## Planned additions
 

@@ -4,7 +4,7 @@ The parser reads tokens from the `tokenizer` package. `parse` processes relation
 declarations and rule definitions and returns a `Program` containing a
 `relations` map and a `rules` array. `Parser` holds the state used while parsing.
 
-`parse_expr` parses one expression into an `Expr` tree.
+The private `parse_expr` procedure parses one expression into an `Expr` tree.
 An expression has a `kind`, an operator or value in `op`, and child expressions
 in `args`.
 
@@ -50,8 +50,9 @@ Parentheses can enclose a full expression. Nested lookups are currently
 disallowed, including inside parentheses. `true` and `false` parse as atoms
 named `$true` and `$false`.
 
-The parser flattens repeated same-kind AND and OR operators into one expression
-node with multiple `args`. Precedence and parentheses preserve nested groups.
+For AND and OR, the parser appends the right operand to the left node's
+`args` when the left node has the same operator. For example, `(a, b), c`
+has three children, while `a, (b, c)` keeps the inner AND as its second child.
 
 ## Relation declarations and rules
 
@@ -60,11 +61,11 @@ Program       = { Declaration | Rule } ;
 Declaration   = "decl", Identifier, "(", [ Field, { ",", Field } ], ")" ;
 Field         = Identifier, ":", Identifier ;
 Rule          = "def", Atom, { ",", Atom }, ":", Expr ;
-Atom          = Lookup ;
+Atom          = Lookup | "true" | "false" ;
 ```
 
-A declaration gives each field a name and a type. A rule head can introduce
-a relation without a prior declaration.
+A declaration gives each field a name and a type. Rule heads may use undeclared
+relations. Only explicit declarations populate `Program.relations`.
 
 ```text
 decl parent(person:Str, child:Str)
@@ -73,12 +74,15 @@ def grandparent(x, z): parent(x, y), parent(y, z)
 
 ## Diagnostics
 
-When parsing a program, the parser skips malformed input up to the next
-`def`, `decl` or EOF. It leaves the keyword available to start the next item.
+`parse` collects diagnostics in `parser.diagnostics`. Call
+`render_diagnostic(parser.source, d)` to print each diagnostic. Stream failures
+produce `.Input` diagnostics. Lexical and syntax errors produce `.Syntax`
+diagnostics.
 
-For chained comparisons such as `x < y < z`, the parser prints a diagnostic
-and returns an `.Error` expression. Some syntax errors still trigger assertions
-or panics. `parse_expr` does not check whether it consumed the entire input.
+When a declaration or rule fails to parse, the parser discards that item and
+skips to the next `def`, `decl` or EOF. It leaves the keyword available to start
+the next item. For example, `def bad(): x < y < z` records a diagnostic at
+the second `<` and leaves `bad` out of `Program.rules`.
 
 `print_expr` and `print_program` are debug-oriented colored printers.
 
