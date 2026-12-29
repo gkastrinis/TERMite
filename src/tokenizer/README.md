@@ -80,6 +80,13 @@ atoms named `$true` and `$false`.
 - Floating-point numbers
 - Raw strings
 
+## Future investigations
+
+- Review the cost of cloning identifiers, keywords, integers and strings.
+  Document who owns token values and how long they remain valid.
+- Benchmark tokenization on ASCII-heavy programs to see how much time goes
+  into byte-by-byte stream reads and UTF-8 decoding.
+
 ## Randomized tests
 
 Run `odin test src/tokenizer/tests` from the repository root. Each fuzz test

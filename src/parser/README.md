@@ -86,6 +86,18 @@ the second `<` and leaves `bad` out of `Program.rules`.
 
 `print_expr` and `print_program` are debug-oriented colored printers.
 
+## Future investigations
+
+- Test deeply nested parentheses, repeated unary minus and long chains of
+  powers. Consider a recursion limit that reports a diagnostic before the
+  parser exhausts the stack.
+- Simplify the stopping condition in `parse_expr_rhs` to
+  `lookahead_prec < min_prec`. Verify that comparison chaining still produces
+  a diagnostic and exponentiation remains right-associative.
+- Review how the parser releases partially built declarations and rules
+  after errors. Document AST ownership and allocator lifetime requirements,
+  including whether callers should use a compilation-scoped arena.
+
 ## Expression fuzzing
 
 Run `odin test src/parser` from the repository root. The expression test
