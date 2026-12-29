@@ -17,7 +17,10 @@ print_box :: proc(label, body, label_color: string, border: string = "") {
     bar := strings.repeat("─", width + 2)
     defer delete(bar)
     remaining := width - label_width
-    fmt.printf("%s┌ %s%s%s%s%s %s┐%s\n", border, RESET, label_color, label, RESET, border, bar[:remaining * len("─")], RESET)
+    fmt.printf(
+        "%s┌ %s%s%s%s%s %s┐%s\n",
+        border, RESET, label_color, label, RESET, border, bar[:remaining * len("─")], RESET,
+    )
     for line in lines {
         fmt.printf("%s│%s %s%*s %s│%s\n", border, RESET, line, width - line_width(line), "", border, RESET)
     }

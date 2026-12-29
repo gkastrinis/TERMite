@@ -8,6 +8,10 @@ import "core:unicode/utf8"
 
 import theme "../theme"
 
+// Outside the Unicode range so a literal U+FFFD remains valid input.
+@private
+INVALID_UTF8 :: rune(-2)
+
 Token_Kind :: enum {
     Error, End_Of_File,
     True, False, Def, Decl,
@@ -90,6 +94,20 @@ next_token :: proc(tok: ^Tokenizer) -> Token {
     return token
 }
 
+print_token :: proc(t: Token) {
+    fmt.printf(
+        "%v%v %v<%v>%v %v:%v-%v:%v%v",
+        theme.TOKEN_KIND,
+        t.kind,
+        theme.TOKEN_VALUE,
+        fmt.tprint(t.error_kind) if t.kind == .Error else t.value,
+        theme.RESET,
+        theme.LOCATION,
+        t.range.start.row, t.range.start.col, t.range.stop.row, t.range.stop.col,
+        theme.RESET,
+    )
+}
+
 @private
 scan_token :: proc(tok: ^Tokenizer) -> Token {
     mark_token_start(tok)
@@ -132,128 +150,6 @@ scan_token :: proc(tok: ^Tokenizer) -> Token {
     }
     unreachable()
 }
-
-print_token :: proc(t: Token) {
-    fmt.printf(
-        "%v%v %v<%v>%v %v:%v-%v:%v%v",
-        theme.TOKEN_KIND,
-        t.kind,
-        theme.TOKEN_VALUE,
-        fmt.tprint(t.error_kind) if t.kind == .Error else t.value,
-        theme.RESET,
-        theme.LOCATION,
-        t.range.start.row, t.range.start.col, t.range.stop.row, t.range.stop.col,
-        theme.RESET,
-    )
-}
-
-///////////////////////////////////////////////////////////////
-
-@private
-is_whitespace :: proc(r: rune) -> bool {
-    return r == ' ' || r == '\t' || r == '\r' || r == '\n'
-}
-
-@private
-is_boundary :: proc(r: rune) -> bool {
-    switch r {
-    case INVALID_UTF8, '"', '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
-        return true
-    case:
-        return is_whitespace(r)
-    }
-}
-
-@private
-is_id_start :: proc(r: rune) -> bool {
-    return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
-}
-
-@private
-is_digit :: proc(r: rune) -> bool {
-    return r >= '0' && r <= '9'
-}
-
-@private
-is_id_main :: proc(r: rune) -> bool {
-    return is_id_start(r) || is_digit(r)
-}
-
-@private
-mark_token_start :: proc(tok: ^Tokenizer) {
-    clear(&tok.buffer)
-    tok.snap = tok.current
-}
-
-// Outside the Unicode range so a literal U+FFFD remains valid input.
-@private
-INVALID_UTF8 :: rune(-2)
-
-@private
-read_rune :: proc(tok: ^Tokenizer) -> (rune, int, io.Error) {
-    for !utf8.full_rune(tok.pending[:tok.pending_count]) {
-        b, err := io.read_byte(tok.stream)
-        if err != nil {
-            if err != .EOF || tok.pending_count == 0 { return 0, 0, err }
-            break // Truncated encoding at EOF.
-        }
-        tok.pending[tok.pending_count] = b
-        tok.pending_count += 1
-    }
-
-    r, width := utf8.decode_rune(tok.pending[:tok.pending_count])
-    if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, width, nil }
-    return r, width, nil
-}
-
-@private
-peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
-    if !tok.has_lookahead {
-        tok.lookahead, tok.lookahead_width, tok.lookahead_error = read_rune(tok)
-        tok.has_lookahead = true
-    }
-    return tok.lookahead, tok.lookahead_error
-}
-
-@private
-next_rune :: proc(tok: ^Tokenizer, capture := false) -> (rune, io.Error) {
-    r, err := peek_rune(tok)
-    if err != nil { return r, err }
-    if capture { append(&tok.buffer, ..tok.pending[:tok.lookahead_width]) }
-    // On malformed input the decoder consumes just the first byte.
-    if tok.lookahead_width < tok.pending_count {
-        copy(tok.pending[:], tok.pending[tok.lookahead_width:tok.pending_count])
-    }
-    tok.pending_count -= tok.lookahead_width
-    tok.has_lookahead = false
-    tok.current.offset += tok.lookahead_width
-    if r == '\r' || r == '\n' {
-        if r != '\n' || !tok.previous_cr { tok.current.row += 1 }
-        tok.current.col = 1
-    } else {
-        tok.current.col += 1
-    }
-    tok.previous_cr = r == '\r'
-    return r, err
-}
-
-@private
-make_error :: proc(tok: ^Tokenizer, kind: Error_Kind) -> Token {
-    t := make_token(tok, .Error, "")
-    t.error_kind = kind
-    return t
-}
-
-@private
-make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
-    return Token{
-        kind = kind,
-        value = value,
-        range = {tok.snap, tok.current}
-    }
-}
-
-///////////////////////////////////////////////////////////////
 
 @private
 scan_slash :: proc(tok: ^Tokenizer) -> (Token, bool) {
@@ -374,5 +270,105 @@ scan_boundary :: proc(tok: ^Tokenizer) -> Token {
         return make_token(tok, .Greater_Than, ">")
     case:
         return make_error(tok, .Unexpected_Character)
+    }
+}
+
+@private
+is_whitespace :: proc(r: rune) -> bool {
+    return r == ' ' || r == '\t' || r == '\r' || r == '\n'
+}
+
+@private
+is_boundary :: proc(r: rune) -> bool {
+    switch r {
+    case INVALID_UTF8, '"', '(', ')', ':', ',', ';', '=', '!', '<', '>', '+', '-', '*', '/', '%', '^', '\x00':
+        return true
+    case:
+        return is_whitespace(r)
+    }
+}
+
+@private
+is_id_start :: proc(r: rune) -> bool {
+    return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_'
+}
+
+@private
+is_digit :: proc(r: rune) -> bool {
+    return r >= '0' && r <= '9'
+}
+
+@private
+is_id_main :: proc(r: rune) -> bool {
+    return is_id_start(r) || is_digit(r)
+}
+
+@private
+mark_token_start :: proc(tok: ^Tokenizer) {
+    clear(&tok.buffer)
+    tok.snap = tok.current
+}
+
+@private
+read_rune :: proc(tok: ^Tokenizer) -> (rune, int, io.Error) {
+    for !utf8.full_rune(tok.pending[:tok.pending_count]) {
+        b, err := io.read_byte(tok.stream)
+        if err != nil {
+            if err != .EOF || tok.pending_count == 0 { return 0, 0, err }
+            break // Truncated encoding at EOF.
+        }
+        tok.pending[tok.pending_count] = b
+        tok.pending_count += 1
+    }
+
+    r, width := utf8.decode_rune(tok.pending[:tok.pending_count])
+    if r == utf8.RUNE_ERROR && width == 1 { return INVALID_UTF8, width, nil }
+    return r, width, nil
+}
+
+@private
+peek_rune :: proc(tok: ^Tokenizer) -> (rune, io.Error) {
+    if !tok.has_lookahead {
+        tok.lookahead, tok.lookahead_width, tok.lookahead_error = read_rune(tok)
+        tok.has_lookahead = true
+    }
+    return tok.lookahead, tok.lookahead_error
+}
+
+@private
+next_rune :: proc(tok: ^Tokenizer, capture := false) -> (rune, io.Error) {
+    r, err := peek_rune(tok)
+    if err != nil { return r, err }
+    if capture { append(&tok.buffer, ..tok.pending[:tok.lookahead_width]) }
+    // On malformed input the decoder consumes just the first byte.
+    if tok.lookahead_width < tok.pending_count {
+        copy(tok.pending[:], tok.pending[tok.lookahead_width:tok.pending_count])
+    }
+    tok.pending_count -= tok.lookahead_width
+    tok.has_lookahead = false
+    tok.current.offset += tok.lookahead_width
+    if r == '\r' || r == '\n' {
+        if r != '\n' || !tok.previous_cr { tok.current.row += 1 }
+        tok.current.col = 1
+    } else {
+        tok.current.col += 1
+    }
+    tok.previous_cr = r == '\r'
+    return r, err
+}
+
+@private
+make_error :: proc(tok: ^Tokenizer, kind: Error_Kind) -> Token {
+    t := make_token(tok, .Error, "")
+    t.error_kind = kind
+    return t
+}
+
+@private
+make_token :: proc(tok: ^Tokenizer, kind: Token_Kind, value: string) -> Token {
+    return Token{
+        kind = kind,
+        value = value,
+        range = {tok.snap, tok.current}
     }
 }

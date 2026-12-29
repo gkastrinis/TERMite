@@ -1,7 +1,6 @@
 package tests
 
 import "core:fmt"
-import "core:mem"
 import vmem "core:mem/virtual"
 import "core:strings"
 import "core:testing"

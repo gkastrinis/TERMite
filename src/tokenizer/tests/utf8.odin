@@ -2,6 +2,7 @@ package tests
 
 import "core:strings"
 import "core:testing"
+
 import tokenizer ".."
 
 @(test)
@@ -15,7 +16,7 @@ test_invalid_utf8_recovery :: proc(t: ^testing.T) {
                 testing.expect_value(t, bad.kind, .Error)
                 testing.expect_value(t, bad.error_kind, .Invalid_UTF8)
                 testing.expect_value(t, bad.value, "")
-                testing.expect_value(t, bad.range, tokenizer.Range{{i, 1, u32(i+1)}, {i+1, 1, u32(i+2)}})
+                testing.expect_value(t, bad.range, tokenizer.Range{{i, 1, u32(i + 1)}, {i + 1, 1, u32(i + 2)}})
             }
             if suffix != "" {
                 word := tokenizer.next_token(&tok)

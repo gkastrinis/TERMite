@@ -2,6 +2,7 @@ package tests
 
 import "core:math/rand"
 import "core:strings"
+
 import tokenizer ".."
 
 Case :: struct {
@@ -29,10 +30,15 @@ emit :: proc(c: ^Case, kind: tokenizer.Token_Kind, source: string) {
     emit_value(c, kind, source, source)
 }
 
-emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, error_kind: tokenizer.Error_Kind = .None) {
+emit_value :: proc(
+    c: ^Case,
+    kind: tokenizer.Token_Kind,
+    source, value: string,
+    error_kind: tokenizer.Error_Kind = .None,
+) {
     if kind != .End_Of_File {
         n := len(c.expected)
-        if rand.int_max(2) == 0 || (n > 0 && needs_separator(c.expected[n-1], kind)) {
+        if rand.int_max(2) == 0 || (n > 0 && needs_separator(c.expected[n - 1], kind)) {
             gen_separator(c)
         }
     }
@@ -40,7 +46,12 @@ emit_value :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, 
 }
 
 // Keep fragments of a single generated sequence adjacent.
-append_expected :: proc(c: ^Case, kind: tokenizer.Token_Kind, source, value: string, error_kind: tokenizer.Error_Kind = .None) {
+append_expected :: proc(
+    c: ^Case,
+    kind: tokenizer.Token_Kind,
+    source, value: string,
+    error_kind: tokenizer.Error_Kind = .None,
+) {
     start := tokenizer.Position{len(strings.to_string(c.source)), c.row, c.col}
     write_source(c, source)
     append(&c.expected, tokenizer.Token{
@@ -147,7 +158,7 @@ needs_separator :: proc(previous: tokenizer.Token, right: tokenizer.Token_Kind) 
 gen_separator :: proc(c: ^Case, at_eof := false) {
     comment := rand.int_max(4) == 0
     n := len(c.expected)
-    if !comment || (n > 0 && c.expected[n-1].kind == .Divide) {
+    if !comment || (n > 0 && c.expected[n - 1].kind == .Divide) {
         write_source(c, pick({" ", "   ", "\t", "\n", "\r", "\r\n", " \t\n"}))
     }
     if comment {
@@ -167,7 +178,7 @@ gen_invalid_utf8 :: proc(c: ^Case, at_eof := false) {
     switch rand.int_max(3) {
     case 0:
         for i in 0..<len(bad) {
-            append_expected(c, .Error, bad[i:i+1], "", .Invalid_UTF8)
+            append_expected(c, .Error, bad[i:i + 1], "", .Invalid_UTF8)
         }
         if !at_eof { append_expected(c, .Def, "def", "def") }
     case 1:
@@ -175,7 +186,7 @@ gen_invalid_utf8 :: proc(c: ^Case, at_eof := false) {
         emit_error(c, .Invalid_UTF8, strings.concatenate({"\"", string_body(), bad, tail}))
     case 2:
         n := len(c.expected)
-        if n > 0 && c.expected[n-1].kind == .Divide { write_source(c, " ") }
+        if n > 0 && c.expected[n - 1].kind == .Divide { write_source(c, " ") }
         prefix := gen_comment(gen_length(), "", context.allocator)
         ending := "" if at_eof else pick({"\n", "\r", "\r\n"})
         // The comment consumes the first newline rune. LF after CR is whitespace.

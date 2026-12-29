@@ -25,8 +25,8 @@ source_lines :: proc(text: string, allocator: mem.Allocator) -> []Source_Line {
     for i := 0; i < len(text); i += 1 {
         if text[i] != '\r' && text[i] != '\n' { continue }
         append(&lines, Source_Line{text[start:i], start})
-        if text[i] == '\r' && i+1 < len(text) && text[i+1] == '\n' { i += 1 }
-        start = i+1
+        if text[i] == '\r' && i + 1 < len(text) && text[i + 1] == '\n' { i += 1 }
+        start = i + 1
     }
     append(&lines, Source_Line{text[start:], start})
     return lines[:]

@@ -135,7 +135,13 @@ test_source_lines :: proc(t: ^testing.T) {
 
 @(test)
 test_stream_error_count :: proc(t: ^testing.T) {
-    fail_at_eof :: proc(data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From) -> (i64, io.Error) {
+    fail_at_eof :: proc(
+        data: rawptr,
+        mode: io.Stream_Mode,
+        p: []byte,
+        offset: i64,
+        whence: io.Seek_From,
+    ) -> (i64, io.Error) {
         source := (^io.Stream)(data)
         n, err := source.procedure(source.data, mode, p, offset, whence)
         if err == .EOF { return n, .Unexpected_EOF }
@@ -150,7 +156,7 @@ test_stream_error_count :: proc(t: ^testing.T) {
             stream = io.Stream{procedure = fail_at_eof, data = &source},
         }, context.temp_allocator)
         program := parse(&p)
-        if testing.expect_value(t, len(p.diagnostics), i+1) {
+        if testing.expect_value(t, len(p.diagnostics), i + 1) {
             testing.expect(t, p.diagnostics[i].kind == .Input)
         }
         testing.expect_value(t, len(program.rules), 0)

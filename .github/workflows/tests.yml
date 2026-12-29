@@ -3,6 +3,7 @@ name: Tests
 on:
   push:
     branches: [main]
+  pull_request:
 
 permissions:
   contents: read
@@ -16,13 +17,17 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check application
+        run: odin check src -vet
+
       - name: Test tokenizer
-        run: odin test src/tokenizer/tests
+        if: ${{ !cancelled() }}
+        run: odin test src/tokenizer/tests -vet
 
       - name: Test parser
         if: ${{ !cancelled() }}
-        run: odin test src/parser
+        run: odin test src/parser -vet
 
       - name: Test compiler
         if: ${{ !cancelled() }}
-        run: odin test src/compiler/tests
+        run: odin test src/compiler/tests -vet

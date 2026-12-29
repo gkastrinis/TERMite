@@ -1,5 +1,6 @@
 package tests
 
+import "core:mem"
 import vmem "core:mem/virtual"
 import "core:strings"
 import "core:testing"
@@ -7,14 +8,14 @@ import "core:testing"
 import compiler ".."
 import parser "../../parser"
 
-rule_to_string :: proc(p: ^parser.Parser, rule: parser.Rule) -> string {
-    builder := strings.builder_make(allocator = p.allocator)
+rule_to_string :: proc(allocator: mem.Allocator, rule: parser.Rule) -> string {
+    builder := strings.builder_make(allocator = allocator)
     for arg, i in rule.head {
         if i > 0 { strings.write_string(&builder, ", ") }
-        strings.write_string(&builder, parser.expr_to_string(arg, p.allocator))
+        strings.write_string(&builder, parser.expr_to_string(arg, allocator))
     }
     strings.write_string(&builder, ": ")
-    strings.write_string(&builder, parser.expr_to_string(rule.body, p.allocator))
+    strings.write_string(&builder, parser.expr_to_string(rule.body, allocator))
     return strings.to_string(builder)
 }
 
@@ -47,7 +48,7 @@ test_normalize :: proc(t: ^testing.T) {
         actual := strings.builder_make(allocator = allocator)
         for rule, i in c.program.rules {
             if i > 0 { strings.write_byte(&actual, '\n') }
-            strings.write_string(&actual, rule_to_string(&p, rule))
+            strings.write_string(&actual, rule_to_string(allocator, rule))
         }
         testing.expect_value(t, strings.to_string(actual), expected)
     }

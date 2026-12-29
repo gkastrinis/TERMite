@@ -3,10 +3,17 @@ package tests
 import "core:io"
 import "core:strings"
 import "core:testing"
+
 import tokenizer ".."
 
 // Fail at the end of the supplied prefix instead of returning ordinary EOF.
-fail_after_prefix :: proc(data: rawptr, mode: io.Stream_Mode, p: []byte, offset: i64, whence: io.Seek_From) -> (i64, io.Error) {
+fail_after_prefix :: proc(
+    data: rawptr,
+    mode: io.Stream_Mode,
+    p: []byte,
+    offset: i64,
+    whence: io.Seek_From,
+) -> (i64, io.Error) {
     source := (^io.Stream)(data)
     n, err := source.procedure(source.data, mode, p, offset, whence)
     if err == .EOF { return n, .Unexpected_EOF }

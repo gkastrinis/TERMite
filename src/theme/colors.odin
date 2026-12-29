@@ -20,8 +20,8 @@ DEBUG_GROUP  :: "\x1b[35m"
 DEBUG_META   :: "\x1b[36m"
 
 PAREN_COLORS :: [6]string{
-	"\x1b[0m", "\x1b[92m", "\x1b[95m",
-	"\x1b[38;5;250m", "\x1b[93m", "\x1b[96m",
+    "\x1b[0m", "\x1b[92m", "\x1b[95m",
+    "\x1b[38;5;250m", "\x1b[93m", "\x1b[96m",
 }
 
 RULE_ID    :: "\x1b[40m"

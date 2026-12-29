@@ -5,6 +5,7 @@ import "core:math/rand"
 import vmem "core:mem/virtual"
 import "core:strings"
 import "core:testing"
+
 import tokenizer ".."
 
 FUZZ_SEED :: #config(FUZZ_SEED, 42)
