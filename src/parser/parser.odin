@@ -35,6 +35,7 @@ Operand_Mode :: enum {
     Any,
     Atom_Only,
     No_Atom,
+    Head_Argument,
 }
 
 init :: proc(source: Source, allocator: mem.Allocator) -> Parser {
@@ -187,7 +188,7 @@ parse_operand :: proc(
         if mode != .Atom_Only && peek_token(parser).kind != .Left_Paren {
             return Expr{kind = .Var, op = t.value, first_token = t, last_token = t}, true
         }
-        if mode == .No_Atom {
+        if mode == .No_Atom || mode == .Head_Argument {
             record_diagnostic(parser, Diagnostic{
                 message = "Unexpected nested atom",
                 primary = t.range,
@@ -197,6 +198,7 @@ parse_operand :: proc(
         diag := Diagnostic{message = "Expected '('", primary = after(parser, t)}
         anchor := expect_token(parser, .Left_Paren, diag) or_return
         atom := make_expr(parser.allocator, .Atom, t.value)
+        arg_mode: Operand_Mode = mode == .Atom_Only ? .Head_Argument : .No_Atom
         for peek_token(parser).kind != .Right_Paren {
             if len(atom.args) > 0 {
                 last := atom.args[len(atom.args) - 1].last_token
@@ -208,7 +210,7 @@ parse_operand :: proc(
                 argument = anchor.value,
                 primary = after(parser, anchor),
             }
-            e := parse_expr(parser, ARITHMETIC_PREC, .No_Atom, diag) or_return
+            e := parse_expr(parser, ARITHMETIC_PREC, arg_mode, diag) or_return
             append(&atom.args, e)
         }
         atom.first_token, atom.last_token = t, next_token(parser)
@@ -230,10 +232,25 @@ parse_operand :: proc(
         e.first_token, e.last_token = t, base.last_token
         return e, true
 
-    case .True:
-        return Expr{kind = .Atom, op = "$true", first_token = t, last_token = t}, true
-    case .False:
-        return Expr{kind = .Atom, op = "$false", first_token = t, last_token = t}, true
+    case .True, .False:
+        if mode == .Head_Argument {
+            record_diagnostic(parser, Diagnostic{
+                message = "'%v' is only allowed in a rule body",
+                argument = t.value,
+                primary = t.range,
+            })
+            return {}, false
+        }
+        if mode == .Atom_Only || peek_token(parser).kind == .Left_Paren {
+            record_diagnostic(parser, Diagnostic{
+                message = "Cannot use '%v' as a relation name",
+                argument = t.value,
+                primary = t.range,
+            })
+            return {}, false
+        }
+        op := t.kind == .True ? "$true" : "$false"
+        return Expr{kind = .Atom, op = op, first_token = t, last_token = t}, true
 
     case:
         record_diagnostic(parser, Diagnostic{

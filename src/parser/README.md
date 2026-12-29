@@ -47,8 +47,9 @@ Compare_Op     = "=" | "!=" | "<" | "<=" | ">" | ">=" ;
 In this language, `;` means OR and `,` means AND. Unparenthesized lookup
 arguments parse at arithmetic precedence, with commas separating arguments.
 Parentheses can enclose a full expression. Nested lookups are currently
-disallowed, including inside parentheses. `true` and `false` parse as atoms
-named `$true` and `$false`.
+disallowed, including inside parentheses.
+The literals `true` and `false` are allowed only in rule bodies. They parse as
+atoms named `$true` and `$false`.
 
 For AND and OR, the parser appends the right operand to the left node's
 `args` when the left node has the same operator. For example, `(a, b), c`
@@ -60,8 +61,7 @@ has three children, while `a, (b, c)` keeps the inner AND as its second child.
 Program       = { Declaration | Rule } ;
 Declaration   = "decl", Identifier, "(", [ Field, { ",", Field } ], ")" ;
 Field         = Identifier, ":", Identifier ;
-Rule          = "def", Atom, { ",", Atom }, ":", Expr ;
-Atom          = Lookup | "true" | "false" ;
+Rule          = "def", Lookup, { ",", Lookup }, ":", Expr ;
 ```
 
 A declaration gives each field a name and a type. Rule heads may use undeclared
