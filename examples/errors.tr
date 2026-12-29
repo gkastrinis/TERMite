@@ -1,0 +1,79 @@
+// The final two cases intentionally include trailing spaces.
+
+def wat(x) : x = 1 @
+
+def wat(x) : x = 1 (
+
+def wat(x) : x = 1 ( 2
+
+def wat(x) : x = 4 +
+
+def 1 : x = 1
+
+def foo(x, y): , bar(x, y)
+
+def foo():
+    bar(), x > 1 !=   2 * 10
+
+def bad(): x !
+
+def f(x y): true
+
+def f(x,): true
+
+decl a(x:Int,,y:Int)
+
+decl foo(x:Int)
+decl foo(y:Int)
+
+def wat(x) : -
+
+def wat(x):
+
+def wat(x) : x =
+
+def wat(x) : foo(x
+
+def wat(x) : foo(
+
+def wat(x) : foo(x,
+
+def wat(x) : (x + )
+
+def wat(x) : (
+
+def wat(x) : foo(x,)
+
+def f(): (x
+
+def
+
+def f()
+
+decl f(x:Int
+
+decl
+
+decl f
+
+decl f(
+
+decl f(x
+
+decl f(x:
+
+decl f(x:Int,
+
+def f
+
+def f(),
+
+def f(): ()
+
+def f(): foo(x y)
+
+def f(): foo(bar(x))
+
+def f(): x +   
+
+def f(): (x   

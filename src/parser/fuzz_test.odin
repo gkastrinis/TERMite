@@ -131,7 +131,7 @@ test_fuzz_expressions :: proc(t: ^testing.T) {
             stream = strings.reader_to_stream(&reader),
             lines = source_lines(input, context.allocator),
         }, context.allocator)
-        actual, ok := parse_expr(&p)
+        actual, ok := parse_expr(&p, 0, .Any, Diagnostic{message = "Expected expression", primary = peek_token(&p).range})
         if !ok || !matches(actual, expected) || !p.has_lookahead || p.lookahead.kind != .End_Of_File {
             fmt.eprintf("Expression %q (lookahead %v)\n", input, p.lookahead.kind)
             fmt.eprintf("Replay with -define:FUZZ_SEED=%d -define:FUZZ_CASES=1\n", seed)

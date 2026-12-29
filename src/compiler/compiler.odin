@@ -14,7 +14,6 @@ Relation :: parser.Relation
 
 Compiler :: struct {
     program: Program,
-    parse_error_count: int,
     original_rules: [dynamic]Rule,
     next_temp_id: u16,
     debug: bool,
@@ -37,8 +36,17 @@ compile_source :: proc(path: string, debug := false) -> (c: Compiler, ok: bool) 
 
     p := parser.init(source, context.allocator)
     program := parser.parse(&p)
-    c = Compiler{program = program, parse_error_count = p.error_count, next_temp_id = 1, debug = debug}
-    if c.parse_error_count != 0 { return c, false }
+    c = Compiler{program = program, next_temp_id = 1, debug = debug}
+    if len(p.diagnostics) > 0 {
+        for diagnostic in p.diagnostics {
+            parser.render_diagnostic(source, diagnostic)
+        }
+        if debug {
+            fmt.println("Recovered program")
+            parser.print_program(program)
+        }
+        return c, false
+    }
     for pass in passes {
         pass.run(&c)
         if c.debug {

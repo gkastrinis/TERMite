@@ -20,7 +20,7 @@ def pair(x,y): empty()`
     reader := strings.Reader{s = input}
     p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
     program := parse(&p)
-    testing.expect_value(t, p.error_count, 6)
+    testing.expect_value(t, len(p.diagnostics), 6)
     testing.expect_value(t, len(program.relations), 2)
     testing.expect(t, "empty" in program.relations && "pair" in program.relations)
     if testing.expect_value(t, len(program.rules), 1) {
@@ -73,7 +73,7 @@ test_expressions :: proc(t: ^testing.T) {
         stream := strings.reader_to_stream(&reader)
 
         p := init(Source{stream = stream, lines = source_lines(input, allocator)}, allocator)
-        e, ok := parse_expr(&p)
+        e, ok := parse_expr(&p, 0, .Any, Diagnostic{message = "Expected expression", primary = peek_token(&p).range})
         if !testing.expect(t, ok) { continue }
         actual := expr_to_string(e, p.allocator)
         testing.expect_value(t, actual, expected)
@@ -120,7 +120,7 @@ test_stray_token_between_rules :: proc(t: ^testing.T) {
     reader := strings.Reader{s = "def first(): x !def second(): true"}
     p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
     program := parse(&p)
-    testing.expect_value(t, p.error_count, 1)
+    testing.expect_value(t, len(p.diagnostics), 1)
     testing.expect_value(t, len(program.rules), 2)
 }
 
@@ -150,7 +150,9 @@ test_stream_error_count :: proc(t: ^testing.T) {
             stream = io.Stream{procedure = fail_at_eof, data = &source},
         }, context.temp_allocator)
         program := parse(&p)
-        testing.expect_value(t, p.error_count, i+1)
+        if testing.expect_value(t, len(p.diagnostics), i+1) {
+            testing.expect(t, p.diagnostics[i].kind == .Input)
+        }
         testing.expect_value(t, len(program.rules), 0)
     }
 }
@@ -160,7 +162,7 @@ test_operand_ranges :: proc(t: ^testing.T) {
     for input in ([?]string{"true", "false", "-x", "-x ^ 2"}) {
         reader := strings.Reader{s = input}
         p := init(Source{stream = strings.reader_to_stream(&reader)}, context.temp_allocator)
-        e, ok := parse_expr(&p)
+        e, ok := parse_expr(&p, 0, .Any, Diagnostic{message = "Expected expression", primary = peek_token(&p).range})
         if !testing.expect(t, ok) { continue }
         testing.expect_value(t, e.first_token.range.start.offset, 0)
         testing.expect_value(t, e.last_token.range.stop.offset, len(input))
