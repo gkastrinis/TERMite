@@ -79,10 +79,8 @@ write_compact_expr :: proc(buf: ^strings.Builder, e: Expr) {
         strings.write_byte(buf, '(')
         for arg, i in e.args {
             if i > 0 {
-                if e.kind == .Atom {
-                    strings.write_string(buf, ", ")
-                } else {
-                    strings.write_byte(buf, ' ')
+                strings.write_string(buf, e.kind == .Atom ? ", " : " ")
+                if e.kind != .Atom {
                     strings.write_string(buf, e.op)
                     strings.write_byte(buf, ' ')
                 }
@@ -102,11 +100,8 @@ write_expr :: proc(buf: ^strings.Builder, e: Expr, color: Paren_Color = .White, 
     case .Str:
         fmt.sbprintf(buf, "%v\"%v\"%v", theme.DEBUG_STRING, e.op, theme.RESET)
     case .Var:
-        if e.op[0] == '$' {
-            fmt.sbprintf(buf, "%v%v%v", theme.DEBUG_NAME, e.op, theme.RESET)
-        } else {
-            fmt.sbprintf(buf, "%v%v%v", theme.DEBUG_OP, e.op, theme.RESET)
-        }
+        style := e.op[0] == '$' ? theme.DEBUG_NAME : theme.DEBUG_OP
+        fmt.sbprintf(buf, "%v%v%v", style, e.op, theme.RESET)
     case .Atom:
         write_indent(buf, indent)
         fmt.sbprintf(buf, "%v%v%v(%v", theme.DEBUG_LOOKUP, e.op, theme.LOCATION, theme.RESET)

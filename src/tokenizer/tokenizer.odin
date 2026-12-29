@@ -100,7 +100,7 @@ print_token :: proc(t: Token) {
         theme.TOKEN_KIND,
         t.kind,
         theme.TOKEN_VALUE,
-        fmt.tprint(t.error_kind) if t.kind == .Error else t.value,
+        t.kind == .Error ? fmt.tprint(t.error_kind) : t.value,
         theme.RESET,
         theme.LOCATION,
         t.range.start.row, t.range.start.col, t.range.stop.row, t.range.stop.col,

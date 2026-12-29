@@ -76,8 +76,8 @@ letters :: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
 digits :: "0123456789"
 
 word :: proc(number: bool) -> string {
-    first := digits if number else letters
-    rest := digits if number else letters + digits
+    first := number ? digits : letters
+    rest := number ? digits : letters + digits
     b := strings.builder_make(context.allocator)
     strings.write_byte(&b, first[rand.int_max(len(first))])
     for _ in 1..<max(1, gen_length()) {
@@ -162,7 +162,7 @@ gen_separator :: proc(c: ^Case, at_eof := false) {
         write_source(c, pick({" ", "   ", "\t", "\n", "\r", "\r\n", " \t\n"}))
     }
     if comment {
-        ending := "" if at_eof else pick({"\r", "\n", "\r\n"})
+        ending := at_eof ? "" : pick({"\r", "\n", "\r\n"})
         write_source(c, gen_comment(gen_length(), ending, context.allocator))
     }
 }
@@ -182,13 +182,13 @@ gen_invalid_utf8 :: proc(c: ^Case, at_eof := false) {
         }
         if !at_eof { append_expected(c, .Def, "def", "def") }
     case 1:
-        tail := "" if at_eof else strings.concatenate({string_body(), "\""})
+        tail := at_eof ? "" : strings.concatenate({string_body(), "\""})
         emit_error(c, .Invalid_UTF8, strings.concatenate({"\"", string_body(), bad, tail}))
     case 2:
         n := len(c.expected)
         if n > 0 && c.expected[n - 1].kind == .Divide { write_source(c, " ") }
         prefix := gen_comment(gen_length(), "", context.allocator)
-        ending := "" if at_eof else pick({"\n", "\r", "\r\n"})
+        ending := at_eof ? "" : pick({"\n", "\r", "\r\n"})
         // The comment consumes the first newline rune. LF after CR is whitespace.
         source := strings.concatenate({prefix, bad, ending[:min(1, len(ending))]})
         append_expected(c, .Error, source, "", .Invalid_UTF8)

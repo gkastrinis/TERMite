@@ -81,7 +81,7 @@ generate :: proc(g: ^Generator, level: Level, allow_lookup: bool) -> Expr {
             case .Comparison:
                 ops := [?]string{"=", "!=", "<", "<=", ">", ">="}
                 kind, op = .Atom, ops[rand.int_max(len(ops))]
-            case .Add: op = "+" if rand.int_max(2) == 0 else "-"
+            case .Add: op = rand.int_max(2) == 0 ? "+" : "-"
             case .Multiply:
                 ops := [?]string{"*", "/", "%"}
                 op = ops[rand.int_max(len(ops))]

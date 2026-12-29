@@ -14,7 +14,7 @@ tokenize_input :: proc(tok: ^tokenizer.Tokenizer, input: string) -> string {
     for {
         t := tokenizer.next_token(tok)
         if t.kind == .End_Of_File { break }
-        value := input[t.range.start.offset:t.range.stop.offset] if t.kind == .Error else t.value
+        value := t.kind == .Error ? input[t.range.start.offset:t.range.stop.offset] : t.value
         strings.write_string(&builder, fmt.tprintf("%v:%v||", t.kind, value))
     }
     return strings.to_string(builder)

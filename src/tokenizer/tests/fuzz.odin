@@ -23,7 +23,7 @@ generate :: proc(invalid: bool) -> Case {
     }
     count := rand.int_max(25)
     if invalid { count += 1 }
-    required_error := rand.int_max(count) if invalid else -1
+    required_error := invalid ? rand.int_max(count) : -1
     for i in 0..<count {
         if i == required_error || (invalid && rand.int_max(4) == 0) {
             gen_error(&c)
@@ -98,7 +98,7 @@ run_fuzz :: proc(t: ^testing.T, mode: enum{Valid, Invalid, Arbitrary}) {
         state := rand.create_u64(seed)
         context.random_generator = rand.default_random_generator(&state)
         context.allocator = vmem.arena_allocator(&arena)
-        ok := check_arbitrary(t) if mode == .Arbitrary else check_generated(t, mode == .Invalid)
+        ok := mode == .Arbitrary ? check_arbitrary(t) : check_generated(t, mode == .Invalid)
         if !ok {
             fmt.eprintf("Replay %v with -define:FUZZ_SEED=%d -define:FUZZ_CASES=1\n", mode, seed)
             return

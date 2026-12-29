@@ -103,11 +103,8 @@ render_expr :: proc(b: ^strings.Builder, e: parser.Expr, indent := 0) {
     case .Int: fmt.sbprintf(b, "<em>%s</em>", op)
     case .Str: fmt.sbprintf(b, `<em>"%s"</em>`, op)
     case .Var:
-        if strings.has_prefix(e.op, "$") {
-            fmt.sbprintf(b, "<strong>%s</strong>", op)
-        } else {
-            fmt.sbprintf(b, "<var>%s</var>", op)
-        }
+        format := strings.has_prefix(e.op, "$") ? "<strong>%s</strong>" : "<var>%s</var>"
+        fmt.sbprintf(b, format, op)
     case .Unary:
         strings.write_byte(b, '-')
         render_expr(b, e.args[0])
