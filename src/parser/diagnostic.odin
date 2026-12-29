@@ -55,15 +55,20 @@ write_source_segment :: proc(buf: ^strings.Builder, text: string, column: int) -
 }
 
 render_diagnostic :: proc(source: Source, d: Diagnostic) {
-    first := d.primary.start
-    line, lo, hi, has_span := diagnostic_span(source, d.primary)
     label := d.kind == .Input ? "Input error" : "Syntax error"
     buf: strings.Builder
     defer strings.builder_destroy(&buf)
-    defer { theme.print_error(label, strings.to_string(buf)) }
-    fmt.sbprintf(&buf, "%s%s%s(%v:%v)%s %s",
+    format_diagnostic(&buf, source, d)
+    theme.print_error(label, strings.to_string(buf))
+}
+
+@private
+format_diagnostic :: proc(buf: ^strings.Builder, source: Source, d: Diagnostic) {
+    first := d.primary.start
+    fmt.sbprintf(buf, "%s%s%s(%v:%v)%s %s",
         theme.FILE, source.name, theme.LOCATION, first.row, first.col, theme.RESET, d.message)
 
+    line, lo, hi, has_span := diagnostic_span(source, d.primary)
     if d.kind == .Input || !has_span { return }
     anchor := d.secondary.start
     split := lo
@@ -71,21 +76,21 @@ render_diagnostic :: proc(source: Source, d: Diagnostic) {
         split = clamp(lo - (first.offset - anchor.offset), 0, lo)
     }
 
-    strings.write_byte(&buf, '\n')
-    space_stop := write_source_segment(&buf, line[:split], 0)
-    start := write_source_segment(&buf, line[split:lo], space_stop)
-    strings.write_string(&buf, theme.ERROR)
-    stop := write_source_segment(&buf, line[lo:hi], start)
-    strings.write_string(&buf, theme.RESET)
-    write_source_segment(&buf, line[hi:], stop)
-    strings.write_byte(&buf, '\n')
+    strings.write_byte(buf, '\n')
+    space_stop := write_source_segment(buf, line[:split], 0)
+    start := write_source_segment(buf, line[split:lo], space_stop)
+    strings.write_string(buf, theme.ERROR)
+    stop := write_source_segment(buf, line[lo:hi], start)
+    strings.write_string(buf, theme.RESET)
+    write_source_segment(buf, line[hi:], stop)
+    strings.write_byte(buf, '\n')
 
-    for i in 0..< space_stop { fmt.sbprint(&buf, ' ') }
-    fmt.sbprint(&buf, theme.ERROR)
-    for i in space_stop..<start { fmt.sbprint(&buf, '~') }
-    for i in start..<max(start+1, stop) { fmt.sbprint(&buf, '^') }
-    fmt.sbprint(&buf, theme.RESET)
+    for i in 0..< space_stop { fmt.sbprint(buf, ' ') }
+    fmt.sbprint(buf, theme.ERROR)
+    for i in space_stop..<start { fmt.sbprint(buf, '~') }
+    for i in start..<max(start+1, stop) { fmt.sbprint(buf, '^') }
+    fmt.sbprint(buf, theme.RESET)
 
-    if d.hint != "" { fmt.sbprintf(&buf, "\n%s%s%s", theme.HINT, d.hint, theme.RESET) }
+    if d.hint != "" { fmt.sbprintf(buf, "\n%s%s%s", theme.HINT, d.hint, theme.RESET) }
 }
 
