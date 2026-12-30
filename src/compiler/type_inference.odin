@@ -92,8 +92,8 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string, is_h
             expr_types[type_key(e.args[1])] = t2
 
         } else if !is_builtin_true_false(e.op) {
-            rel, ok := c.program.relations[e.op]
-            if !ok {
+            rel, exists := c.program.relations[e.op]
+            if !exists {
                 rel.name = e.op
                 rel.arity = len(e.args)
                 for arg in e.args {
