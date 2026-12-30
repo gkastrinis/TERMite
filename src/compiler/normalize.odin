@@ -45,12 +45,20 @@ normalize :: proc(c: ^Compiler) {
 }
 
 @private
+with_origin :: proc(expr, origin: Expr) -> Expr {
+    result := expr
+    result.first_token = origin.first_token
+    result.last_token = origin.last_token
+    return result
+}
+
+@private
 normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
     if is_normalized(e) { return Normalized_Expr{expr = e} }
 
     #partial switch e.kind {
     case .Or:
-        result := make_normalized_expr(c, parser.make_expr(c.program.allocator, .Or, ";"))
+        result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .Or, ";"), e))
         for arg in e.args {
             normalized := normalize_expr(c, arg)
             final := conjoin_extra(c, &normalized.expr, normalized.extra)
@@ -59,7 +67,7 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
         return result
 
     case .And:
-        result := make_normalized_expr(c, parser.make_expr(c.program.allocator, .And, ","))
+        result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .And, ","), e))
         for arg in e.args {
             normalized := normalize_expr(c, arg)
             append_to_group(&result.expr, normalized.expr)
@@ -78,14 +86,14 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
             }
 
             if lhs.kind == .Var && (rhs.kind == .Binary || rhs.kind == .Unary) {
-                atom := parser.make_expr(c.program.allocator, .Atom, rhs.op)
+                atom := with_origin(parser.make_expr(c.program.allocator, .Atom, rhs.op), rhs)
                 append(&atom.args, ..rhs.args[:])
                 append(&atom.args, lhs)
                 return normalize_expr(c, atom)
             }
         }
 
-        result := make_normalized_expr(c, parser.make_expr(c.program.allocator, .Atom, e.op))
+        result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .Atom, e.op), e))
         for arg in e.args {
             normalized := normalize_expr(c, arg)
             append(&result.expr.args, normalized.expr)
@@ -95,14 +103,14 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
 
     case .Binary, .Unary:
         result := make_normalized_expr(c, Expr{})
-        atom := parser.make_expr(c.program.allocator, .Atom, e.op)
+        atom := with_origin(parser.make_expr(c.program.allocator, .Atom, e.op), e)
         for arg in e.args {
             normalized := normalize_expr(c, arg)
             append(&atom.args, normalized.expr)
             append(&result.extra, ..normalized.extra[:])
         }
         name := fmt.aprintf("$%v", c.next_temp_id, allocator = c.program.allocator)
-        result.expr = Expr{kind = .Var, op = name}
+        result.expr = with_origin(Expr{kind = .Var, op = name}, e)
         c.next_temp_id += 1
         append(&atom.args, result.expr)
         append(&result.extra, atom)
@@ -119,7 +127,7 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
 
     disjunctions := make([dynamic]Expr, 0, 0, c.program.allocator)
     terms := make([dynamic]Expr, 0, 0, c.program.allocator)
-    base_term := parser.make_expr(c.program.allocator, .And, ",")
+    base_term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
     for arg in conjunction.args {
         if arg.kind == .Or {
             append(&disjunctions, arg)
@@ -135,7 +143,7 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
         expanded_terms := make([dynamic]Expr, 0, 0, c.program.allocator)
         for alternative in disjunction.args {
             for term in terms {
-                expanded_term := parser.make_expr(c.program.allocator, .And, ",")
+                expanded_term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
                 for conjunct in term.args {
                     append(&expanded_term.args, conjunct)
                 }
@@ -146,7 +154,7 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
         terms = expanded_terms
     }
 
-    result := parser.make_expr(c.program.allocator, .Or, ";")
+    result := with_origin(parser.make_expr(c.program.allocator, .Or, ";"), conjunction)
     append(&result.args, ..terms[:])
     return result
 }
@@ -167,7 +175,7 @@ conjoin_extra :: proc(c: ^Compiler, e: ^Expr, extra: [dynamic]Expr) -> Expr {
         return e^
 
     case .Atom:
-        conjunction := parser.make_expr(c.program.allocator, .And, ",", e^)
+        conjunction := with_origin(parser.make_expr(c.program.allocator, .And, ",", e^), e^)
         append(&conjunction.args, ..extra[:])
         return conjunction
 

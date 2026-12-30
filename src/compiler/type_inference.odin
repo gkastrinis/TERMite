@@ -3,6 +3,7 @@ package compiler
 import "core:fmt"
 
 import parser "../parser"
+import theme "../theme"
 
 @private
 TYPE_ANY :: "Any"
@@ -21,34 +22,39 @@ Type_Key :: struct {
 @private
 infer_types :: proc(c: ^Compiler) {
     for rule in c.program.rules {
+        before := len(c.diagnostics)
         expr_types := make(map[Type_Key]string)
         defer delete(expr_types)
         for atom in rule.head {
             assert(atom.kind == .Atom)
-            visit_expr(c, atom, &expr_types)
+            visit_expr(c, atom, &expr_types, is_head = true)
         }
         visit_expr(c, rule.body, &expr_types)
+        if len(c.diagnostics) > before { continue }
         for atom in rule.head {
             rel := Relation{name = atom.op, arity = len(atom.args)}
             for arg in atom.args {
                 append(&rel.fields, "")
                 append(&rel.types, expr_types[type_key(arg)])
             }
-            update_relation(c, rel)
+            update_relation(c, rel, atom)
         }
     }
 }
 
 @private
-update_relation :: proc(c: ^Compiler, rel: Relation) {
+update_relation :: proc(c: ^Compiler, incoming: Relation, atom: Expr) {
+    rel := incoming
     prev, ok := c.program.relations[rel.name]
     if !ok {
         c.program.relations[rel.name] = rel
         return
     }
     if prev.arity != rel.arity {
-        panic("Arity error")
+        report_arity_mismatch(c, atom, prev, is_redeclaration = true)
+        return
     }
+    rel.declared_at = prev.declared_at
     assert(rel.arity == len(rel.fields) && rel.arity == len(rel.types))
     for i in 0..<rel.arity {
         if rel.fields[i] == "" && prev.fields[i] != "" {
@@ -60,7 +66,7 @@ update_relation :: proc(c: ^Compiler, rel: Relation) {
 }
 
 @private
-visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string) {
+visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string, is_head := false) {
     #partial switch e.kind {
     case .And, .Or:
         for arg in e.args {
@@ -94,10 +100,24 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string) {
                     append(&rel.fields, "")
                     append(&rel.types, expr_types[type_key(arg)])
                 }
-                update_relation(c, rel)
+                update_relation(c, rel, e)
             } else {
+                if rel.arity != len(e.args) {
+                    // update_relation reports mismatched rule heads.
+                    if !is_head {
+                        report_arity_mismatch(c, e, rel, is_redeclaration = false)
+                    }
+                    return
+                }
                 for arg, i in e.args {
-                    expr_types[type_key(arg)] = rel.types[i]
+                    key := type_key(arg)
+                    prev_t, ok := expr_types[key]
+                    assert(ok)
+                    next_t := rel.types[i]
+                    if mismatched(prev_t, next_t) {
+                        report_type_mismatch(c, arg, rel, i, prev_t)
+                    }
+                    expr_types[key] = next_t
                 }
             }
         }
@@ -110,6 +130,63 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string) {
         if !ok { expr_types[type_key(e)] = TYPE_ANY }
     case:
         panic("Unexpected Expression kind")
+    }
+}
+
+@private
+mismatched :: proc(prev_t, next_t: string) -> bool {
+    if prev_t == TYPE_ANY { return false }
+    if next_t == TYPE_ANY { return true }
+    return prev_t != next_t
+}
+
+@private
+report_arity_mismatch :: proc(c: ^Compiler, atom: Expr, rel: Relation, is_redeclaration: bool) {
+    d := parser.Diagnostic{
+        kind = .Compile,
+        message = fmt.aprintf(
+            "Relation '%s' expects " + theme.EXPECTED + "%d" + theme.RESET +
+                " arguments, got " + theme.ERROR + "%d" + theme.RESET,
+            atom.op, rel.arity, len(atom.args), allocator = c.program.allocator,
+        ),
+        primary = atom.first_token.range,
+    }
+    if rel.declared_at.row > 0 {
+        hint_label := is_redeclaration ? "Previously declared at" : "Declared at"
+        d.hint = fmt.aprintf(
+            "%s (%v:%v)", hint_label,
+            rel.declared_at.row, rel.declared_at.col, allocator = c.program.allocator,
+        )
+    }
+    append(&c.diagnostics, d)
+}
+
+@private
+report_type_mismatch :: proc(c: ^Compiler, arg: Expr, rel: Relation, i: int, prev_t: string) {
+    d := parser.Diagnostic{
+        kind = .Compile,
+        message = fmt.aprintf(
+            "Relation '%s' expects argument %d to be " + theme.EXPECTED + "%s" + theme.RESET +
+                ", got " + theme.ERROR + "%s" + theme.RESET,
+            rel.name, i+1, t_desc(rel.types[i]), t_desc(prev_t), allocator = c.program.allocator,
+        ),
+        primary = arg.first_token.range,
+    }
+    if rel.declared_at.row > 0 {
+        d.hint = fmt.aprintf(
+            "Declared at (%v:%v)",
+            rel.declared_at.row, rel.declared_at.col, allocator = c.program.allocator,
+        )
+    }
+    append(&c.diagnostics, d)
+}
+
+@private
+t_desc :: proc(t: string) -> string {
+    switch t {
+    case TYPE_INT: return "an integer"
+    case TYPE_STR: return "a string"
+    case: return "anything"
     }
 }
 

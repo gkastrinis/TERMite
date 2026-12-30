@@ -17,6 +17,7 @@ Relation :: parser.Relation
 
 Compiler :: struct {
     program: Program,
+    diagnostics: [dynamic]parser.Diagnostic,
     original_rules: [dynamic]Rule,
     next_temp_id: int,
     debug: bool,
@@ -68,6 +69,12 @@ compile_source :: proc(path: string, debug := false, report_path := "") -> (c: C
     for pass in passes {
         if reporting { start = time.tick_now() }
         pass.run(&c)
+        if len(c.diagnostics) > 0 {
+            for diagnostic in c.diagnostics {
+                parser.render_diagnostic(source, diagnostic)
+            }
+            return c, false
+        }
         if reporting {
             report.capture(&r, pass.name, c.program, time.tick_since(start), c.next_temp_id-1)
         }

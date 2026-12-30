@@ -8,7 +8,7 @@ import theme "../theme"
 import tokenizer "../tokenizer"
 
 Diagnostic :: struct {
-    kind: enum {Syntax, Input},
+    kind: enum {Syntax, Input, Compile},
     message: string,
     argument: string, // Optional format argument consumed when recording the diagnostic.
     primary: tokenizer.Range,
@@ -17,7 +17,12 @@ Diagnostic :: struct {
 }
 
 render_diagnostic :: proc(source: Source, d: Diagnostic) {
-    label := d.kind == .Input ? "Input error" : "Syntax error"
+    label: string
+    switch d.kind {
+    case .Syntax:  label = "Syntax error"
+    case .Input:   label = "Input error"
+    case .Compile: label = "Error"
+    }
     buf: strings.Builder
     defer strings.builder_destroy(&buf)
     format_diagnostic(&buf, source, d)

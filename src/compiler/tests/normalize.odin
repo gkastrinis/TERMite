@@ -53,3 +53,37 @@ test_normalize :: proc(t: ^testing.T) {
         testing.expect_value(t, strings.to_string(actual), expected)
     }
 }
+
+@(test)
+test_normalized_locations :: proc(t: ^testing.T) {
+    arena: vmem.Arena
+    err := vmem.arena_init_growing(&arena)
+    assert(err == nil)
+    defer vmem.arena_destroy(&arena)
+    allocator := vmem.arena_allocator(&arena)
+
+    input := "decl bar(x:Int, y:Int)\ndef foo(x): bar(x + 1), (baz(x) ; qux(x))"
+    reader := strings.Reader{s = input}
+    source := parser.Source{stream = strings.reader_to_stream(&reader), lines = parser.source_lines(input, allocator)}
+    p := parser.init(source, allocator)
+    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1}
+    testing.expect_value(t, len(p.diagnostics), 0)
+    original := c.program.rules[0].body
+    call := original.args[0]
+    arithmetic := call.args[0]
+
+    compiler.normalize(&c)
+    testing.expect_value(t, len(c.program.rules), 2)
+    for rule in c.program.rules {
+        body := rule.body
+        testing.expect_value(t, body.first_token.range, original.first_token.range)
+        testing.expect_value(t, body.last_token.range, original.last_token.range)
+        testing.expect_value(t, body.args[0].first_token.range, call.first_token.range)
+        testing.expect_value(t, body.args[0].last_token.range, call.last_token.range)
+        generated := [?]parser.Expr{body.args[0].args[0], body.args[1]}
+        for expr in generated {
+            testing.expect_value(t, expr.first_token.range, arithmetic.first_token.range)
+            testing.expect_value(t, expr.last_token.range, arithmetic.last_token.range)
+        }
+    }
+}
