@@ -16,6 +16,7 @@ normalize :: proc(c: ^Compiler) {
     new_rules := make([dynamic]Rule, 0, len(c.program.rules), c.program.allocator)
     for rule in c.original_rules {
         normalized_body := normalize_expr(c, rule.body)
+        if len(c.diagnostics) > 0 { return }
 
         head := make([dynamic]Expr, 0, len(rule.head), c.program.allocator)
         extra := make([dynamic]Expr, 0, 0, c.program.allocator)
@@ -152,34 +153,49 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
     assert(conjunction.kind == .And)
 
     disjunctions := make([dynamic]Expr, 0, 0, c.program.allocator)
-    terms := make([dynamic]Expr, 0, 0, c.program.allocator)
     base_term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
+    total := 1
     for arg in conjunction.args {
         if arg.kind == .Or {
+            n := len(arg.args)
+            if n == 0 { return arg } // Propagate an earlier expansion error.
+            if total > max(int) / size_of(Expr) / n {
+                append(&c.diagnostics, parser.Diagnostic{
+                    kind = .Compile,
+                    message = "Too many combinations of disjunctions to normalize this rule",
+                    primary = conjunction.first_token.range,
+                })
+                return with_origin(parser.make_expr(c.program.allocator, .Or, ";"), conjunction)
+            }
+            total *= n
             append(&disjunctions, arg)
         } else {
             append(&base_term.args, arg)
         }
     }
-    append(&terms, base_term)
-
-    for disjunction in disjunctions {
-        expanded_terms := make([dynamic]Expr, 0, len(terms) * len(disjunction.args), c.program.allocator)
-        for alternative in disjunction.args {
-            for term in terms {
-                expanded_term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
-                for conjunct in term.args {
-                    append(&expanded_term.args, conjunct)
-                }
-                append_to_group(&expanded_term, alternative)
-                append(&expanded_terms, expanded_term)
-            }
-        }
-        terms = expanded_terms
-    }
 
     result := with_origin(parser.make_expr(c.program.allocator, .Or, ";"), conjunction)
-    result.args = terms
+    result.args = make([dynamic]Expr, 0, total, c.program.allocator)
+    selected := make([]^Expr, len(disjunctions), context.temp_allocator)
+    defer delete(selected, context.temp_allocator)
+    for i in 0..<total {
+        // The first disjunction varies fastest, preserving rule order.
+        index := i
+        capacity := len(base_term.args)
+        for disjunction, j in disjunctions {
+            n := len(disjunction.args)
+            choice := &disjunction.args[index % n]
+            index /= n
+            selected[j] = choice
+            capacity += choice.kind == .And ? len(choice.args) : 1
+        }
+
+        term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
+        term.args = make([dynamic]Expr, 0, capacity, c.program.allocator)
+        append(&term.args, ..base_term.args[:])
+        for choice in selected { append_to_group(&term, choice^) }
+        append(&result.args, term)
+    }
     return result
 }
 

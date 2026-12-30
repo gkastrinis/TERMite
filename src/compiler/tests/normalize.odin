@@ -55,6 +55,12 @@ test_normalize :: proc(t: ^testing.T) {
 
     inputs["def shifted(x + 1): bar(x) ; baz(x)"] = "shifted($1): (bar(x) , +(x, 1, $1))\nshifted($1): (baz(x) , +(x, 1, $1))"
     inputs["def increment(x + 1), double(x * 2): baz(x)"] = "increment($1), double($2): (baz(x) , +(x, 1, $1) , *(x, 2, $2))"
+    inputs["def mixed(x): base(x), (a(x) ; b(x), c(x) ; d(x)), (e(x) ; f(x))"] = `mixed(x): (base(x) , a(x) , e(x))
+mixed(x): (base(x) , b(x) , c(x) , e(x))
+mixed(x): (base(x) , d(x) , e(x))
+mixed(x): (base(x) , a(x) , f(x))
+mixed(x): (base(x) , b(x) , c(x) , f(x))
+mixed(x): (base(x) , d(x) , f(x))`
     inputs["def combinations(x): (a(x + 1) ; b(x)), (c(x) ; d(x * 2))"] = "combinations(x): (a($1) , +(x, 1, $1) , c(x))\ncombinations(x): (b(x) , c(x))\ncombinations(x): (a($1) , +(x, 1, $1) , d($2) , *(x, 2, $2))\ncombinations(x): (b(x) , d($2) , *(x, 2, $2))"
     inputs["def constant(x): x + 1 = 42"] = "constant(x): (=($1, 42) , +(x, 1, $1))"
     inputs["def balanced(x): (x + 1) * 2 = (x - 1) / 3"] = "balanced(x): (=($2, $4) , +(x, 1, $1) , *($1, 2, $2) , -(x, 1, $3) , /($3, 3, $4))"
@@ -134,5 +140,23 @@ def third(x): (a(x) ; b(x)), (c(x) ; d(x))`
         if i >= len(expected) { break }
         testing.expect_value(t, rule.id, i + 1)
         testing.expect_value(t, rule.original_id, expected[i])
+    }
+}
+
+@(test)
+test_normalize_product_overflow :: proc(t: ^testing.T) {
+    allocator := context.temp_allocator
+    input := strings.concatenate({"def foo(x): base(x)", strings.repeat(", (a(x) ; b(x))", 8 * size_of(int), allocator)}, allocator)
+    reader := strings.Reader{s = input}
+    source := parser.Source{stream = strings.reader_to_stream(&reader), lines = parser.source_lines(input, allocator)}
+    p := parser.init(source, allocator)
+    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1}
+    defer delete(c.diagnostics)
+    testing.expect_value(t, len(p.diagnostics), 0)
+    if len(p.diagnostics) > 0 { return }
+    compiler.normalize(&c)
+    testing.expect_value(t, len(c.diagnostics), 1)
+    if len(c.diagnostics) > 0 {
+        testing.expect(t, strings.contains(c.diagnostics[0].message, "Too many combinations"))
     }
 }
