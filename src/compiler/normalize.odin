@@ -28,12 +28,10 @@ normalize :: proc(c: ^Compiler) {
         body := conjoin_extra(c, &normalized_body.expr, normalized_body.extra)
         body = conjoin_extra(c, &body, extra)
 
-        bodies: [dynamic]Expr
+        single := [1]Expr{body}
+        bodies := single[:]
         if body.kind == .Or {
-            bodies = body.args
-        } else {
-            bodies = make([dynamic]Expr, 0, 0, c.program.allocator)
-            append(&bodies, body)
+            bodies = body.args[:]
         }
         for alternative in bodies {
             r := Rule{id = rule_id, head = head, body = alternative, original_id = rule.id}
@@ -54,9 +52,10 @@ with_origin :: proc(expr, origin: Expr) -> Expr {
 
 @private
 normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
-    if is_normalized(e) { return Normalized_Expr{expr = e} }
-
     #partial switch e.kind {
+    case .Var, .Int, .Str:
+        return Normalized_Expr{expr = e}
+
     case .Or:
         result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .Or, ";"), e))
         for arg in e.args {
@@ -68,16 +67,21 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
 
     case .And:
         result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .And, ","), e))
+        has_disjunction := false
         for arg in e.args {
             normalized := normalize_expr(c, arg)
+            if normalized.expr.kind == .Or { has_disjunction = true }
             append_to_group(&result.expr, normalized.expr)
             append(&result.expr.args, ..normalized.extra[:])
         }
         assert(len(result.extra) == 0)
+        if !has_disjunction { return result }
         dnf := distribute_and_over_or(c, result.expr)
         return make_normalized_expr(c, dnf)
 
     case .Atom:
+        if args_normalized(e) { return Normalized_Expr{expr = e} }
+
         if e.op == "=" {
             assert(len(e.args) == 2)
             lhs, rhs := e.args[0], e.args[1]
@@ -121,6 +125,8 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
     }
 }
 
+// We intentionally expand the full Cartesian product, even when it grows
+// exponentially, so each resulting rule has a single conjunctive body.
 @private
 distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
     assert(conjunction.kind == .And)
@@ -137,10 +143,8 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
     }
     append(&terms, base_term)
 
-    if len(disjunctions) == 0 { return conjunction }
-
     for disjunction in disjunctions {
-        expanded_terms := make([dynamic]Expr, 0, 0, c.program.allocator)
+        expanded_terms := make([dynamic]Expr, 0, len(terms) * len(disjunction.args), c.program.allocator)
         for alternative in disjunction.args {
             for term in terms {
                 expanded_term := with_origin(parser.make_expr(c.program.allocator, .And, ","), conjunction)
@@ -155,7 +159,7 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
     }
 
     result := with_origin(parser.make_expr(c.program.allocator, .Or, ";"), conjunction)
-    append(&result.args, ..terms[:])
+    result.args = terms
     return result
 }
 
@@ -201,24 +205,9 @@ make_normalized_expr :: proc(c: ^Compiler, expr: Expr) -> Normalized_Expr {
 }
 
 @private
-is_normalized :: proc(e: Expr) -> bool {
-    #partial switch e.kind {
-    case .And, .Or:
-        return false
-    case .Var, .Int, .Str:
-        return true
-    case .Atom:
-        return args_normalized(e)
-    case .Binary, .Unary:
-        return false
-    }
-    unreachable()
-}
-
-@private
 args_normalized :: proc(e: Expr) -> bool {
     for arg in e.args {
-        if !is_normalized(arg) { return false }
+        if arg.kind == .Binary || arg.kind == .Unary { return false }
     }
     return true
 }

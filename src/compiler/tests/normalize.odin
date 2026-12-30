@@ -37,6 +37,28 @@ test_normalize :: proc(t: ^testing.T) {
     inputs["def foo(x, y): (bar(x) ; baz(y / 2))"] = "foo(x, y): bar(x)\nfoo(x, y): (baz($1) , /(y, 2, $1))"
     inputs["def foo(x, y): (bar(x), baz(y / 2)) ; (qux(x), quux(y))"] = "foo(x, y): (bar(x) , baz($1) , /(y, 2, $1))\nfoo(x, y): (qux(x) , quux(y))"
 
+    // Operator examples in examples/norm.tr
+    inputs["def neg(y): y = -x"] = "neg(y): --(x, y)"
+    inputs["def reverse_neg(y): -x = y"] = "reverse_neg(y): --(x, y)"
+    inputs["def remainder(y): y = x % 3"] = "remainder(y): %(x, 3, y)"
+    inputs["def power(y): x ^ 2 = y"] = "power(y): ^(x, 2, y)"
+    inputs["def powers(y): y = x ^ 2 ^ 3"] = "powers(y): (^(x, $1, y) , ^(2, 3, $1))"
+    inputs["def nested(y): y = -(x % 3)"] = "nested(y): (--($1, y) , %(x, 3, $1))"
+    inputs["def square(x ^ 2): num(x)"] = "square($1): (num(x) , ^(x, 2, $1))"
+    inputs["def negative(x): num(-x)"] = "negative(x): (num($1) , --(x, $1))"
+    inputs["def same(x): x % 3 = x ^ 2"] = "same(x): (=($1, $2) , %(x, 3, $1) , ^(x, 2, $2))"
+    inputs["def different(x): x % 3 != -x"] = "different(x): (!=($1, $2) , %(x, 3, $1) , --(x, $2))"
+    inputs["def less(x): x % 3 < -x"] = "less(x): (<($1, $2) , %(x, 3, $1) , --(x, $2))"
+    inputs["def at_most(x): x % 3 <= -x"] = "at_most(x): (<=($1, $2) , %(x, 3, $1) , --(x, $2))"
+    inputs["def greater(x): x % 3 > -x"] = "greater(x): (>($1, $2) , %(x, 3, $1) , --(x, $2))"
+    inputs["def at_least(x): x % 3 >= -x"] = "at_least(x): (>=($1, $2) , %(x, 3, $1) , --(x, $2))"
+
+    inputs["def shifted(x + 1): bar(x) ; baz(x)"] = "shifted($1): (bar(x) , +(x, 1, $1))\nshifted($1): (baz(x) , +(x, 1, $1))"
+    inputs["def increment(x + 1), double(x * 2): baz(x)"] = "increment($1), double($2): (baz(x) , +(x, 1, $1) , *(x, 2, $2))"
+    inputs["def combinations(x): (a(x + 1) ; b(x)), (c(x) ; d(x * 2))"] = "combinations(x): (a($1) , +(x, 1, $1) , c(x))\ncombinations(x): (b(x) , c(x))\ncombinations(x): (a($1) , +(x, 1, $1) , d($2) , *(x, 2, $2))\ncombinations(x): (b(x) , d($2) , *(x, 2, $2))"
+    inputs["def constant(x): x + 1 = 42"] = "constant(x): (=($1, 42) , +(x, 1, $1))"
+    inputs["def balanced(x): (x + 1) * 2 = (x - 1) / 3"] = "balanced(x): (=($2, $4) , +(x, 1, $1) , *($1, 2, $2) , -(x, 1, $3) , /($3, 3, $4))"
+
     for input, expected in inputs {
         reader := strings.Reader{s = input}
         stream := strings.reader_to_stream(&reader)
@@ -85,5 +107,32 @@ test_normalized_locations :: proc(t: ^testing.T) {
             testing.expect_value(t, expr.first_token.range, arithmetic.first_token.range)
             testing.expect_value(t, expr.last_token.range, arithmetic.last_token.range)
         }
+    }
+}
+
+@(test)
+test_normalized_rule_ids :: proc(t: ^testing.T) {
+    arena: vmem.Arena
+    err := vmem.arena_init_growing(&arena)
+    assert(err == nil)
+    defer vmem.arena_destroy(&arena)
+    allocator := vmem.arena_allocator(&arena)
+
+    input := `def first(x): a(x) ; b(x)
+def second(x): c(x), d(x)
+def third(x): (a(x) ; b(x)), (c(x) ; d(x))`
+    reader := strings.Reader{s = input}
+    source := parser.Source{stream = strings.reader_to_stream(&reader), lines = parser.source_lines(input, allocator)}
+    p := parser.init(source, allocator)
+    c := compiler.Compiler{program = parser.parse(&p), next_temp_id = 1}
+    testing.expect_value(t, len(p.diagnostics), 0)
+
+    compiler.normalize(&c)
+    expected := [?]int{1, 1, 2, 3, 3, 3, 3}
+    testing.expect_value(t, len(c.program.rules), len(expected))
+    for rule, i in c.program.rules {
+        if i >= len(expected) { break }
+        testing.expect_value(t, rule.id, i + 1)
+        testing.expect_value(t, rule.original_id, expected[i])
     }
 }

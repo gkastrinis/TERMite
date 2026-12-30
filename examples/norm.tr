@@ -1,0 +1,20 @@
+def neg(y): y = -x
+def reverse_neg(y): -x = y
+def remainder(y): y = x % 3
+def power(y): x ^ 2 = y
+def powers(y): y = x ^ 2 ^ 3
+def nested(y): y = -(x % 3)
+def square(x ^ 2): num(x)
+def negative(x): num(-x)
+def same(x): x % 3 = x ^ 2
+def different(x): x % 3 != -x
+def less(x): x % 3 < -x
+def at_most(x): x % 3 <= -x
+def greater(x): x % 3 > -x
+def at_least(x): x % 3 >= -x
+
+def shifted(x + 1): bar(x) ; baz(x)
+def increment(x + 1), double(x * 2): baz(x)
+def combinations(x): (a(x + 1) ; b(x)), (c(x) ; d(x * 2))
+def constant(x): x + 1 = 42
+def balanced(x): (x + 1) * 2 = (x - 1) / 3
