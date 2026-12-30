@@ -40,6 +40,26 @@ normalize :: proc(c: ^Compiler) {
         }
     }
     c.program.rules = new_rules
+    for rule in c.program.rules {
+        if !is_normalized_rule(rule) {
+            panic(fmt.tprintf(
+                "Internal compiler error: normalization produced invalid rule %d (source rule %d). Please report this bug.",
+                rule.id, rule.original_id,
+            ))
+        }
+    }
+}
+
+@private
+is_normalized_rule :: proc(rule: Rule) -> bool {
+    for atom in rule.head {
+        if !is_normalized_atom(atom) { return false }
+    }
+    if rule.body.kind != .And { return is_normalized_atom(rule.body) }
+    for atom in rule.body.args {
+        if !is_normalized_atom(atom) { return false }
+    }
+    return true
 }
 
 @private
@@ -80,7 +100,7 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
         return make_normalized_expr(c, dnf)
 
     case .Atom:
-        if args_normalized(e) { return Normalized_Expr{expr = e} }
+        if is_normalized_atom(e) { return Normalized_Expr{expr = e} }
 
         if e.op == "=" {
             assert(len(e.args) == 2)
@@ -205,9 +225,10 @@ make_normalized_expr :: proc(c: ^Compiler, expr: Expr) -> Normalized_Expr {
 }
 
 @private
-args_normalized :: proc(e: Expr) -> bool {
+is_normalized_atom :: proc(e: Expr) -> bool {
+    if e.kind != .Atom { return false }
     for arg in e.args {
-        if arg.kind == .Binary || arg.kind == .Unary { return false }
+        if arg.kind != .Var && arg.kind != .Int && arg.kind != .Str { return false }
     }
     return true
 }
