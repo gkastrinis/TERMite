@@ -19,15 +19,14 @@ normalize :: proc(c: ^Compiler) {
         if len(c.diagnostics) > 0 { return }
 
         head := make([dynamic]Expr, 0, len(rule.head), c.program.allocator)
-        extra := make([dynamic]Expr, 0, 0, c.program.allocator)
         for atom in rule.head {
             assert(atom.kind == .Atom)
             normalized := normalize_expr(c, atom)
             append(&head, normalized.expr)
-            append(&extra, ..normalized.extra[:])
+            append(&normalized_body.extra, ..normalized.extra[:])
         }
-        body := conjoin_extra(c, &normalized_body.expr, normalized_body.extra)
-        body = conjoin_extra(c, &body, extra)
+        body := normalized_body.expr
+        conjoin_extra(c, &body, normalized_body.extra[:])
 
         single := [1]Expr{body}
         bodies := single[:]
@@ -81,8 +80,8 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
         result := make_normalized_expr(c, with_origin(parser.make_expr(c.program.allocator, .Or, ";"), e))
         for arg in e.args {
             normalized := normalize_expr(c, arg)
-            final := conjoin_extra(c, &normalized.expr, normalized.extra)
-            append_to_group(&result.expr, final)
+            conjoin_extra(c, &normalized.expr, normalized.extra[:])
+            append_to_group(&result.expr, normalized.expr)
         }
         return result
 
@@ -101,7 +100,7 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
         return make_normalized_expr(c, dnf)
 
     case .Atom:
-        if is_normalized_atom(e) { return Normalized_Expr{expr = e} }
+        if is_normalized_atom(e) { return make_normalized_expr(c, e) }
 
         if e.op == "=" {
             assert(len(e.args) == 2)
@@ -200,24 +199,22 @@ distribute_and_over_or :: proc(c: ^Compiler, conjunction: Expr) -> Expr {
 }
 
 @private
-conjoin_extra :: proc(c: ^Compiler, e: ^Expr, extra: [dynamic]Expr) -> Expr {
-    if len(extra) == 0 { return e^ }
+conjoin_extra :: proc(c: ^Compiler, e: ^Expr, extra: []Expr) {
+    if len(extra) == 0 { return }
 
     #partial switch e.kind {
     case .And:
-        append(&e.args, ..extra[:])
-        return e^
+        append(&e.args, ..extra)
 
     case .Or:
         for &arg in e.args {
-            arg = conjoin_extra(c, &arg, extra)
+            conjoin_extra(c, &arg, extra)
         }
-        return e^
 
     case .Atom:
         conjunction := with_origin(parser.make_expr(c.program.allocator, .And, ",", e^), e^)
-        append(&conjunction.args, ..extra[:])
-        return conjunction
+        append(&conjunction.args, ..extra)
+        e^ = conjunction
 
     case:
         panic("Unexpected")

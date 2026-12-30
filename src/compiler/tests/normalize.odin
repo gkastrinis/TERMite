@@ -53,6 +53,7 @@ test_normalize :: proc(t: ^testing.T) {
     inputs["def greater(x): x % 3 > -x"] = "greater(x): (>($1, $2) , %(x, 3, $1) , --(x, $2))"
     inputs["def at_least(x): x % 3 >= -x"] = "at_least(x): (>=($1, $2) , %(x, 3, $1) , --(x, $2))"
 
+    inputs["def combined(x + 1): bar(x * 2)"] = "combined($2): (bar($1) , *(x, 2, $1) , +(x, 1, $2))"
     inputs["def shifted(x + 1): bar(x) ; baz(x)"] = "shifted($1): (bar(x) , +(x, 1, $1))\nshifted($1): (baz(x) , +(x, 1, $1))"
     inputs["def increment(x + 1), double(x * 2): baz(x)"] = "increment($1), double($2): (baz(x) , +(x, 1, $1) , *(x, 2, $2))"
     inputs["def mixed(x): base(x), (a(x) ; b(x), c(x) ; d(x)), (e(x) ; f(x))"] = `mixed(x): (base(x) , a(x) , e(x))
