@@ -31,6 +31,7 @@ Pass :: struct {
 
 @private
 passes := [?]Pass{
+    {"Validate", validate},
     {"Normalize", normalize},
     {"Type inference", infer_types},
 }
@@ -61,10 +62,6 @@ compile_source :: proc(path: string, debug := false, report_path := "") -> (c: C
             parser.print_program(program)
         }
         return c, false
-    }
-    if c.debug {
-        fmt.println("Original program")
-        parser.print_program(c.program)
     }
     for pass in passes {
         if reporting { start = time.tick_now() }
