@@ -1,0 +1,21 @@
+// Comment out the last rule to inspect the inferred relations.
+decl num(x:Int)
+
+// These operators should produce Int results without creating relations.
+def neg(y): num(x), y = -x
+def remainder(y): num(x), y = x % 3
+def power(y): num(x), y = x ^ 2
+
+// Comparisons should filter rows without creating relations.
+def different(x): num(x), x != 3
+def less(x): num(x), x < 3
+def at_most(x): num(x), x <= 3
+def greater(x): num(x), x > 3
+def at_least(x): num(x), x >= 3
+
+// Both orders should infer Int for y.
+def early(y): y = x + x, num(x)
+def late(y): num(x), y = x + x
+
+// This should report conflicting Int and Str constraints. Currently panics.
+def conflict(x): x = 1, x = "a"

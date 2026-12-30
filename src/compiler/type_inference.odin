@@ -1,6 +1,7 @@
 package compiler
 
 import "core:fmt"
+import "core:slice"
 
 import parser "../parser"
 import theme "../theme"
@@ -60,6 +61,13 @@ update_relation :: proc(c: ^Compiler, incoming: Relation, atom: Expr) {
         if rel.fields[i] == "" && prev.fields[i] != "" {
             rel.fields[i] = prev.fields[i]
         }
+
+        prev_t, next_t := prev.types[i], rel.types[i]
+        if mismatched(prev_t, next_t) {
+            report_type_mismatch(c, atom.args[i], prev, i, next_t)
+            rel.types[i] = prev_t
+            continue
+        }
         rel.types[i] = merge_types(rel.types[i], prev.types[i])
     }
     c.program.relations[rel.name] = rel
@@ -76,22 +84,57 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string, is_h
         for arg in e.args {
             visit_expr(c, arg, expr_types)
         }
-        if is_builtin_arithmetic(e.op) {
+        if slice.contains([]string{"+", "-", "*", "/", "%", "^"}, e.op) {
             t0, ok0 := expr_types[type_key(e.args[0])]
             t1, ok1 := expr_types[type_key(e.args[1])]
             t2, ok2 := expr_types[type_key(e.args[2])]
             assert(ok0 && ok1 && ok2 && e.args[2].kind == .Var)
             expr_types[type_key(e.args[2])] = merge_types(t0, t1, t2)
 
-        } else if is_builtin_equality(e.op) {
+        } else if e.op == "--" {
+            assert(len(e.args) == 2 && e.args[1].kind == .Var)
+            for arg in e.args {
+                actual, ok := expr_types[type_key(arg)]
+                assert(ok)
+                if mismatched(TYPE_INT, actual) {
+                    append(&c.diagnostics, parser.Diagnostic{
+                        kind = .Compile,
+                        message = fmt.aprintf(
+                            "Unary minus requires " + theme.EXPECTED + "%s" +
+                                theme.RESET + ", got " + theme.ERROR + "%s" + theme.RESET,
+                            TYPE_INT, actual, allocator = c.program.allocator,
+                        ),
+                        primary = arg.first_token.range,
+                    })
+                    return
+                }
+            }
+            for arg in e.args {
+                expr_types[type_key(arg)] = TYPE_INT
+            }
+
+        } else if slice.contains([]string{"=", "!=", "<", "<=", ">", ">="}, e.op) {
             t0, ok0 := expr_types[type_key(e.args[0])]
             t1, ok1 := expr_types[type_key(e.args[1])]
             assert(ok0 && ok1)
+            if mismatched(t0, t1) {
+                kind := e.op == "=" ? "Equality" : "Comparison"
+                append(&c.diagnostics, parser.Diagnostic{
+                    kind = .Compile,
+                    message = fmt.aprintf(
+                        "%s requires matching types, got " + theme.EXPECTED + "%s" +
+                            theme.RESET + " and " + theme.ERROR + "%s" + theme.RESET,
+                        kind, t0, t1, allocator = c.program.allocator,
+                    ),
+                    primary = e.args[1].first_token.range,
+                })
+                return
+            }
             t2 := merge_types(t0, t1)
             expr_types[type_key(e.args[0])] = t2
             expr_types[type_key(e.args[1])] = t2
 
-        } else if !is_builtin_true_false(e.op) {
+        } else if !slice.contains([]string{"$true", "$false"}, e.op) {
             rel, exists := c.program.relations[e.op]
             if !exists {
                 rel.name = e.op
@@ -116,8 +159,9 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string, is_h
                     next_t := rel.types[i]
                     if mismatched(prev_t, next_t) {
                         report_type_mismatch(c, arg, rel, i, prev_t)
+                    } else {
+                        expr_types[key] = merge_types(prev_t, next_t)
                     }
-                    expr_types[key] = next_t
                 }
             }
         }
@@ -135,9 +179,7 @@ visit_expr :: proc(c: ^Compiler, e: Expr, expr_types: ^map[Type_Key]string, is_h
 
 @private
 mismatched :: proc(prev_t, next_t: string) -> bool {
-    if prev_t == TYPE_ANY { return false }
-    if next_t == TYPE_ANY { return true }
-    return prev_t != next_t
+    return prev_t != TYPE_ANY && next_t != TYPE_ANY && prev_t != next_t
 }
 
 @private
@@ -201,8 +243,7 @@ merge_two_types :: proc(t0, t1: string) -> string {
     if t0 == t1 { return t0 }
     if t0 == TYPE_ANY && t1 != TYPE_ANY { return t1 }
     if t0 != TYPE_ANY && t1 == TYPE_ANY { return t0 }
-    fmt.println(t0, t1)
-    panic("???")
+    panic("Cannot merge incompatible types")
 }
 
 @private
@@ -211,28 +252,6 @@ merge_three_types :: proc(t0, t1, t2: string) -> string {
     if t0 == TYPE_ANY && t1 != TYPE_ANY { return t1 }
     if t0 != TYPE_ANY && t1 == TYPE_ANY { return t0 }
     return t2
-}
-
-// TODO: missing more
-@private
-is_builtin :: proc(op: string) -> bool {
-    return is_builtin_arithmetic(op) || is_builtin_equality(op)
-}
-
-// TODO: missing more
-@private
-is_builtin_arithmetic :: proc(op: string) -> bool {
-    return op == "+" || op == "-" || op == "*" || op == "/"
-}
-
-@private
-is_builtin_equality :: proc(op: string) -> bool {
-    return op == "="
-}
-
-@private
-is_builtin_true_false :: proc(op: string) -> bool {
-    return op == "$true" || op == "$false"
 }
 
 @private
