@@ -2,6 +2,14 @@
 
 ## Validate
 
+After validation succeeds, every rule satisfies these expression-context requirements.
+
+- Each head atom takes only value expressions as arguments.
+- The body is a logical expression. A logical expression is an atom with value arguments, or a conjunction (`.And`) or disjunction (`.Or`) of logical expressions.
+- A value expression is a variable (`.Var`), an integer literal (`.Int`), a string literal (`.Str`), or a unary or binary arithmetic expression (`.Unary` or `.Binary`) whose operands are themselves value expressions.
+
+Validation leaves the AST unchanged.
+
 ## Normalize
 
 After normalization, subsequent passes can rely on these AST invariants for every rule.
