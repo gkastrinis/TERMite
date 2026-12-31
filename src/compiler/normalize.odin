@@ -110,7 +110,7 @@ normalize_expr :: proc(c: ^Compiler, e: Expr) -> Normalized_Expr {
             }
 
             if lhs.kind == .Var && (rhs.kind == .Binary || rhs.kind == .Unary) {
-                atom := with_origin(parser.make_expr(c.program.allocator, .Atom, rhs.op), rhs)
+                atom := with_origin(parser.make_expr(c.program.allocator, .Atom, rhs.op), e)
                 append(&atom.args, ..rhs.args[:])
                 append(&atom.args, lhs)
                 return normalize_expr(c, atom)

@@ -1,7 +1,26 @@
-// Comment out the last rule to inspect the inferred relations.
+// Run just the section above "Type errors" to inspect inferred relations.
 decl num(x:Int)
+decl foo(x:Int, y:Str)
+decl count(n:Int)
 
-// These operators should produce Int results without creating relations.
+// Declared and inferred relations, literal heads and arithmetic in a head.
+def names(id, name): foo(id, name)
+def lookup(name): names(1, name)
+def next(n + 1): count(n)
+def pair(1, "one"): true
+def first(id): pair(id, "one")
+def foo(id, name): names(id, name)
+
+// Both orders, the alias and the forward reference should infer Int.
+def early(y): y = x + x, num(x)
+def late(y): num(x), y = x + x
+def alias(y): y = x, x = 1
+def forward(y): later(y)
+def later(1): true
+def add(y): x = 1, y = x + 2
+def text(x): x = "ab"
+
+// Arithmetic should produce Int results without creating relations.
 def neg(y): num(x), y = -x
 def remainder(y): num(x), y = x % 3
 def power(y): num(x), y = x ^ 2
@@ -13,9 +32,45 @@ def at_most(x): num(x), x <= 3
 def greater(x): num(x), x > 3
 def at_least(x): num(x), x >= 3
 
-// Both orders should infer Int for y.
-def early(y): y = x + x, num(x)
-def late(y): num(x), y = x + x
+// Type errors
 
-// This should report conflicting Int and Str constraints. Currently panics.
+// Conflicting constraints from equality, repeated arguments and joins.
 def conflict(x): x = 1, x = "a"
+def shared(x): foo(x, x)
+def joined(id): foo(id, n), count(n)
+
+// Both declared foo and inferred names and pair expect (Int, Str).
+def badId(name): foo("one", name)
+def badName(id): foo(id, 1)
+def badLookup(name): names("one", name)
+def badPair(id): pair(id, 1)
+
+// Invalid arithmetic operands and results, including normalized expressions.
+def mixed(y): y = "a" - 2
+def overwrite(y): y = "a", y = 1 + 2
+def nested(y): y = "a" + 3 - "b"
+def badDivision(y): y = "a", y / 2 = 1 + 2
+def head(x + "a"): x = 1
+def badNegInput(y): x = "ab", y = -x
+def badNegResult(y): x = 1, y = "ab", y = -x
+
+// Arity errors in calls to declared and inferred relations.
+def baz(x): foo(x)
+def meh(x): foo(x + 1)
+def missing(id): names(id)
+def extra(id): pair(id, _, _)
+// Enable separately while excess arguments can trigger a bounds check.
+// def bar(x, y): foo(x, y, _)
+
+// Mismatched heads should point back to the original declaration or definition.
+def foo(id): count(id)
+def foo(id, name, n): names(id, name), count(n)
+def count(x, y): foo(x, y)
+def names(id): count(id)
+
+// Enable separately because validation errors stop compilation before inference.
+// def badArithmetic(x): x + 1
+// def badVariable(x): x
+// def badConjunction(x): num(x), 42
+// def badDisjunction(x): num(x) ; x * 2
+// def badArgument(x): num((x ; y))

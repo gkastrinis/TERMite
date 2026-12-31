@@ -16,6 +16,12 @@ test_format_diagnostic :: proc(t: ^testing.T) {
         expected: string,
     }{
         {
+            "y = 1 + 2, z",
+            {message = "Type mismatch", primary = {{0,1,1}, {1,1,2}}, secondary = {{4,1,5}, {9,1,10}}},
+            PREFIX + "(1:1)" + theme.RESET + " Type mismatch\n" + theme.ERROR + "y" + theme.RESET +
+            " = 1 + 2, z\n" + theme.ERROR + "^~~~~~~~~" + theme.RESET,
+        },
+        {
             "x +",
             {message = "Expected expression after '+'", primary = {{2,1,3}, {3,1,4}}, secondary = {{0,1,1}, {1,1,2}}},
             PREFIX + "(1:3)" + theme.RESET + " Expected expression after '+'\nx " + theme.ERROR + "+" + theme.RESET +

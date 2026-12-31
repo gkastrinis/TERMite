@@ -59,13 +59,19 @@ format_diagnostic :: proc(buf: ^strings.Builder, source: Source, d: Diagnostic) 
     strings.write_string(buf, theme.ERROR)
     stop := write_source_segment(buf, line[lo:hi], start)
     strings.write_string(buf, theme.RESET)
-    write_source_segment(buf, line[hi:], stop)
+    end := hi
+    if d.secondary.stop.row == first.row {
+        end = clamp(hi + d.secondary.stop.offset - d.primary.stop.offset, hi, len(line))
+    }
+    underline_end := write_source_segment(buf, line[hi:end], stop)
+    write_source_segment(buf, line[end:], underline_end)
     strings.write_byte(buf, '\n')
 
     for _ in 0..<space_stop { fmt.sbprint(buf, ' ') }
     fmt.sbprint(buf, theme.ERROR)
     for _ in space_stop..<start { fmt.sbprint(buf, '~') }
     for _ in start..<max(start + 1, stop) { fmt.sbprint(buf, '^') }
+    for _ in max(start + 1, stop)..<underline_end { fmt.sbprint(buf, '~') }
     fmt.sbprint(buf, theme.RESET)
 
     if d.hint != "" { fmt.sbprintf(buf, "\n%s%s%s", theme.HINT, d.hint, theme.RESET) }
