@@ -4,6 +4,8 @@ import "core:mem"
 
 import tokenizer "../tokenizer"
 
+Type :: enum {Any, Int, Str, Error}
+
 Expr_Kind :: enum {
     // Expression with parser errors
     Error,
@@ -27,7 +29,7 @@ Relation :: struct {
     declared_at: tokenizer.Position,
     arity: int,
     fields: [dynamic]string,
-    types: [dynamic]string,
+    types: [dynamic]Type,
 }
 
 Rule :: struct {
@@ -85,4 +87,10 @@ to_expr_kind :: proc(t: Token) -> Expr_Kind {
     case:
         panic("Unexpected token kind")
     }
+}
+
+str_to_type :: proc(s: string) -> Type {
+    if s == "Int" { return .Int }
+    if s == "Str" { return .Str }
+    return .Error
 }

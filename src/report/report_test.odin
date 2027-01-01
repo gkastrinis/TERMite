@@ -11,14 +11,15 @@ snapshot_isolation :: proc(t: ^testing.T) {
     defer destroy(&r)
     p := parser.Program{relations = make(map[string]parser.Relation)}
     defer delete(p.relations)
-    fields, types: [dynamic]string
+    fields: [dynamic]string
+    types: [dynamic]parser.Type
     append(&fields, "x")
-    append(&types, "Any")
+    append(&types, .Any)
     defer delete(fields)
     defer delete(types)
     p.relations["test"] = parser.Relation{name = "test", arity = 1, fields = fields, types = types}
     capture(&r, "Parsed", p, 0, 0)
-    types[0] = "Int"
+    types[0] = .Int
     capture(&r, "Inferred", p, 0, 0)
 
     html := strings.to_string(r.body)

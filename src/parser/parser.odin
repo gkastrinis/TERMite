@@ -95,7 +95,7 @@ parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: Token) -> bool {
 
     rel := Relation{name = t.value, declared_at = t.range.start, arity = 0}
     rel.fields = make([dynamic]string, 0, 0, program.allocator)
-    rel.types = make([dynamic]string, 0, 0, program.allocator)
+    rel.types = make([dynamic]Type, 0, 0, program.allocator)
 
     diag = Diagnostic{message = "Expected '('", primary = after(parser, t)}
     t = expect_token(parser, .Left_Paren, diag) or_return
@@ -112,7 +112,7 @@ parse_decl :: proc(parser: ^Parser, program: ^Program, keyword: Token) -> bool {
         t = expect_token(parser, .Identifier, diag) or_return
 
         append(&rel.fields, name.value)
-        append(&rel.types, t.value)
+        append(&rel.types, str_to_type(t.value))
         rel.arity += 1
     }
     next_token(parser)

@@ -68,7 +68,7 @@ capture :: proc(r: ^Report, name: string, program: parser.Program, elapsed: time
             for typ, i in rel.types {
                 if i > 0 { strings.write_string(b, ", ") }
                 if rel.fields[i] != "" { fmt.sbprintf(b, "%s: ", escape(rel.fields[i])) }
-                fmt.sbprintf(b, "<em>%s</em>", escape(typ))
+                fmt.sbprintf(b, "<em>%v</em>", typ)
             }
             strings.write_string(b, ")</pre>")
         }

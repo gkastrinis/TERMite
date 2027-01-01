@@ -2,6 +2,7 @@ package compiler
 
 import "core:fmt"
 import "core:slice"
+import "core:strings"
 
 import tokenizer "../tokenizer"
 import parser "../parser"
@@ -11,13 +12,7 @@ import theme "../theme"
 Range :: tokenizer.Range
 
 @private
-TYPE_ANY :: "Any"
-@private
-TYPE_INT :: "Int"
-@private
-TYPE_STR :: "Str"
-
-Type :: enum {Any, Int, Str, Error}
+Type :: parser.Type
 
 @private
 Field_Key :: struct {
@@ -30,9 +25,46 @@ INT_REPR :: "0"
 @private
 STR_REPR :: ""
 
+@private
+resolve_relations :: proc(c: ^Compiler) -> bool {
+    for rule in c.program.rules {
+        for atom in rule.head {
+            arity := len(atom.args)
+            if rel, exists := c.program.relations[atom.op]; exists {
+                if rel.arity != arity {
+                    arity_mismatch_error(c, atom, rel, is_redeclaration = true)
+                }
+                continue
+            }
+
+            rel := Relation{name = atom.op, arity = arity}
+            rel.fields = make([dynamic]string, arity, c.program.allocator)
+            rel.types = make([dynamic]Type, arity, c.program.allocator)
+            for &t in rel.types { t = .Any }
+            c.program.relations[atom.op] = rel
+        }
+    }
+
+    // A body can reference a relation defined by a later rule.
+    for rule in c.program.rules {
+        single := [1]Expr{rule.body}
+        atoms := single[:]
+        if rule.body.kind == .And { atoms = rule.body.args[:] }
+        for atom in atoms {
+            rel, exists := c.program.relations[atom.op]
+            if exists && rel.arity != len(atom.args) {
+                arity_mismatch_error(c, atom, rel, is_redeclaration = false)
+            }
+        }
+    }
+    return len(c.diagnostics) == 0
+}
+
 // Runs after normalization.
 @private
 infer_types :: proc(c: ^Compiler) {
+    if !resolve_relations(c) { return }
+
     for rule in c.program.rules {
         nodes := make([dynamic]Type_Node)
         field_to_node := make(map[Field_Key]int)
@@ -42,8 +74,6 @@ infer_types :: proc(c: ^Compiler) {
         defer delete(val_to_node)
 
         for atom in rule.head {
-            rel, declared := c.program.relations[atom.op]
-
             for arg, i in atom.args {
                 f_key := Field_Key{atom.op, i}
                 field_repr, f_exists := field_to_node[f_key]
@@ -56,54 +86,20 @@ infer_types :: proc(c: ^Compiler) {
             }
         }
         uf_add_values(&nodes, &val_to_node, rule.body)
-        constrain_nodes(c, nodes[:], &val_to_node, rule.body)
 
-        // if c.debug {
-        //     fmt.printf("Rule #%d (%s)\n", rule.id, rule.head[0].op)
-        //     print_type_nodes(nodes[:], val_to_node, field_to_node)
-        // }
+        single := [1]Expr{rule.body}
+        atoms := single[:]
+        if rule.body.kind == .And { atoms = rule.body.args[:] }
+        for atom in atoms {
+            constrain_nodes(c, nodes[:], &val_to_node, atom)
+        }
 
-
-        // for atom in rule.head {
-        //     rel := Relation{name = atom.op, arity = len(atom.args)}
-        //     for arg in atom.args {
-        //         append(&rel.fields, "")
-        //         append(&rel.types, expr_types[type_key(arg)])
-        //     }
-        //     update_relation(c, rel, atom)
-        // }
+        if c.debug {
+            fmt.printf("Rule #%d (%s)\n", rule.id, rule.head[0].op)
+            print_type_nodes(nodes[:], val_to_node, field_to_node)
+        }
     }
 }
-
-// @private
-// update_relation :: proc(c: ^Compiler, incoming: Relation, atom: Expr) {
-//     rel := incoming
-//     prev, ok := c.program.relations[rel.name]
-//     if !ok {
-//         c.program.relations[rel.name] = rel
-//         return
-//     }
-//     if prev.arity != rel.arity {
-//         arity_mismatch_error(c, atom, prev, is_redeclaration = true)
-//         return
-//     }
-//     rel.declared_at = prev.declared_at
-//     assert(rel.arity == len(rel.fields) && rel.arity == len(rel.types))
-//     for i in 0..<rel.arity {
-//         if rel.fields[i] == "" && prev.fields[i] != "" {
-//             rel.fields[i] = prev.fields[i]
-//         }
-//
-//         prev_t, next_t := prev.types[i], rel.types[i]
-//         if mismatched(prev_t, next_t) {
-//             report_type_mismatch(c, atom.args[i], prev, i, next_t)
-//             rel.types[i] = prev_t
-//             continue
-//         }
-//         rel.types[i] = merge_types(rel.types[i], prev.types[i])
-//     }
-//     c.program.relations[rel.name] = rel
-// }
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -113,9 +109,9 @@ Type_Node :: struct {
     t: Type,
 }
 
-uf_make_node :: proc(nodes: ^[dynamic]Type_Node) -> int {
+uf_make_node :: proc(nodes: ^[dynamic]Type_Node, t: Type = .Any) -> int {
     id := len(nodes)
-    append(nodes, Type_Node{parent = id, size = 1, t = .Any})
+    append(nodes, Type_Node{parent = id, size = 1, t = t})
     return id
 }
 
@@ -210,6 +206,22 @@ arity_mismatch_error :: proc(c: ^Compiler, atom: Expr, rel: Relation, is_redecla
             "%s (%v:%v)", hint_label,
             rel.declared_at.row, rel.declared_at.col, allocator = c.program.allocator,
         )
+    } else {
+        hint := strings.builder_make(allocator = c.program.allocator)
+        strings.write_string(&hint, "Arity inferred from rules at")
+        rules := c.original_rules
+        if rules == nil { rules = c.program.rules }
+        for rule in rules {
+            for head in rule.head {
+                pos := head.first_token.range.start
+                if is_redeclaration && pos.offset >= atom.first_token.range.start.offset { break }
+                if head.op == rel.name && len(head.args) == rel.arity {
+                    fmt.sbprintf(&hint, " (%v:%v)", pos.row, pos.col)
+                    break
+                }
+            }
+        }
+        d.hint = strings.to_string(hint)
     }
     append(&c.diagnostics, d)
 }
@@ -270,125 +282,89 @@ comparison_error :: proc(c: ^Compiler, op: string, t1, t2: Type, r: Range) {
 ////////////////////////////////////////////////////////////////////////////////////////////
 
 constrain_nodes :: proc(c: ^Compiler, nodes: []Type_Node, val_to_node: ^map[string]int, e: Expr) {
-    #partial switch e.kind {
-    case .And:
-        for arg in e.args { constrain_nodes(c, nodes, val_to_node, arg) }
-    case .Atom:
+    assert(e.kind == .Atom)
 
-        if slice.contains([]string{"+", "-", "*", "/", "%", "^"}, e.op) {
-            val0 := expr_to_val(e.args[0])
-            val1 := expr_to_val(e.args[1])
-            val2 := expr_to_val(e.args[2])
-            node0, node1, node2 := val_to_node[val0], val_to_node[val1], val_to_node[val2]
-            repr0 := uf_find(nodes, node0)
-            repr1 := uf_find(nodes, node1)
-            repr2 := uf_find(nodes, node2)
-            t0, t1, t2 := nodes[repr0].t, nodes[repr1].t, nodes[repr2].t
+    if slice.contains([]string{"+", "-", "*", "/", "%", "^"}, e.op) {
+        val0 := expr_to_val(e.args[0])
+        val1 := expr_to_val(e.args[1])
+        val2 := expr_to_val(e.args[2])
+        node0, node1, node2 := val_to_node[val0], val_to_node[val1], val_to_node[val2]
+        repr0 := uf_find(nodes, node0)
+        repr1 := uf_find(nodes, node1)
+        repr2 := uf_find(nodes, node2)
+        t0, t1, t2 := nodes[repr0].t, nodes[repr1].t, nodes[repr2].t
 
-            before := len(c.diagnostics)
-            r2 := Range{e.args[0].first_token.range.start, e.args[1].last_token.range.stop}
-            if narrow_types(t0, .Int) == .Error {
-                arithmetic_error(c, e.op, t0, expr_range(e.args[0]), r2)
-            }
-            if narrow_types(t1, .Int) == .Error {
-                arithmetic_error(c, e.op, t1, expr_range(e.args[1]), r2)
-            }
-            if narrow_types(t2, .Int) == .Error {
-                comparison_error(c, "=", .Int, t2, expr_range(e))
-            }
-            if len(c.diagnostics) > before { return }
+        before := len(c.diagnostics)
+        r2 := Range{e.args[0].first_token.range.start, e.args[1].last_token.range.stop}
+        if narrow_types(t0, .Int) == .Error {
+            arithmetic_error(c, e.op, t0, expr_range(e.args[0]), r2)
+        }
+        if narrow_types(t1, .Int) == .Error {
+            arithmetic_error(c, e.op, t1, expr_range(e.args[1]), r2)
+        }
+        if narrow_types(t2, .Int) == .Error {
+            comparison_error(c, "=", .Int, t2, expr_range(e))
+        }
+        if len(c.diagnostics) > before { return }
 
-            new_repr := uf_union(nodes, node0, node1)
-            new_repr = uf_union(nodes, new_repr, node2)
-            nodes[new_repr].t = .Int
+        new_repr := uf_union(nodes, node0, node1)
+        new_repr = uf_union(nodes, new_repr, node2)
+        nodes[new_repr].t = .Int
 
-        } else if e.op == "--" {
-            assert(len(e.args) == 2 && e.args[1].kind == .Var)
+    } else if e.op == "--" {
+        assert(len(e.args) == 2 && e.args[1].kind == .Var)
 
-            val0 := expr_to_val(e.args[0])
-            val1 := expr_to_val(e.args[1])
-            node0, node1 := val_to_node[val0], val_to_node[val1]
-            repr0 := uf_find(nodes, node0)
-            repr1 := uf_find(nodes, node1)
-            t0, t1 := nodes[repr0].t, nodes[repr1].t
+        val0 := expr_to_val(e.args[0])
+        val1 := expr_to_val(e.args[1])
+        node0, node1 := val_to_node[val0], val_to_node[val1]
+        repr0 := uf_find(nodes, node0)
+        repr1 := uf_find(nodes, node1)
+        t0, t1 := nodes[repr0].t, nodes[repr1].t
 
-            before := len(c.diagnostics)
-            r2 := Range{e.args[0].first_token.range.start, e.args[0].last_token.range.stop}
-            if narrow_types(t0, .Int) == .Error {
-                arithmetic_error(c, "--", t0, expr_range(e.args[0]), r2)
-            }
-            if narrow_types(t1, .Int) == .Error {
-                comparison_error(c, "=", .Int, t1, expr_range(e))
-            }
-            if len(c.diagnostics) > before { return }
+        before := len(c.diagnostics)
+        r2 := Range{e.args[0].first_token.range.start, e.args[0].last_token.range.stop}
+        if narrow_types(t0, .Int) == .Error {
+            arithmetic_error(c, "--", t0, expr_range(e.args[0]), r2)
+        }
+        if narrow_types(t1, .Int) == .Error {
+            comparison_error(c, "=", .Int, t1, expr_range(e))
+        }
+        if len(c.diagnostics) > before { return }
 
-            new_repr := uf_union(nodes, node0, node1)
-            nodes[new_repr].t = .Int
+        new_repr := uf_union(nodes, node0, node1)
+        nodes[new_repr].t = .Int
 
-        } else if slice.contains([]string{"=", "!=", "<", "<=", ">", ">="}, e.op) {
-            val0, val1 := expr_to_val(e.args[0]), expr_to_val(e.args[1])
-            node0, node1 := val_to_node[val0], val_to_node[val1]
-            repr0, repr1 := uf_find(nodes, node0), uf_find(nodes, node1)
+    } else if slice.contains([]string{"=", "!=", "<", "<=", ">", ">="}, e.op) {
+        val0, val1 := expr_to_val(e.args[0]), expr_to_val(e.args[1])
+        node0, node1 := val_to_node[val0], val_to_node[val1]
+        repr0, repr1 := uf_find(nodes, node0), uf_find(nodes, node1)
 
-            t0, t1 := nodes[repr0].t, nodes[repr1].t
-            t := narrow_types(t0, t1)
-            if t == .Error {
-                comparison_error(c, e.op, t0, t1, expr_range(e))
+        t0, t1 := nodes[repr0].t, nodes[repr1].t
+        t := narrow_types(t0, t1)
+        if t == .Error {
+            comparison_error(c, e.op, t0, t1, expr_range(e))
+            return
+        }
+        new_repr := uf_union(nodes, node0, node1)
+        nodes[new_repr].t = t
+
+    } else if !slice.contains([]string{"$true", "$false"}, e.op) {
+        rel, exists := c.program.relations[e.op]
+        if !exists { return }
+        for arg, i in e.args {
+            val := expr_to_val(arg)
+            node := val_to_node[val]
+            repr := uf_find(nodes, node)
+
+            act_t, exp_t := nodes[repr].t, rel.types[i]
+            next_t := narrow_types(act_t, exp_t)
+            if next_t == .Error {
+                report_type_mismatch(c, rel.name, i, arg, exp_t, act_t)
                 return
             }
-            new_repr := uf_union(nodes, node0, node1)
-            nodes[new_repr].t = t
-
-        } else if !slice.contains([]string{"$true", "$false"}, e.op) {
-            rel, exists := c.program.relations[e.op]
-            if !exists {
-                // rel.name = e.op
-                // rel.arity = len(e.args)
-                // for arg in e.args {
-                //     append(&rel.fields, "")
-                //     append(&rel.types, expr_types[type_key(arg)])
-                // }
-                // update_relation(c, rel, e)
-            } else {
-                // if rel.arity != len(e.args) {
-                //     // update_relation reports mismatched rule heads.
-                //     if !is_head {
-                //         arity_mismatch_error(c, e, rel, is_redeclaration = false)
-                //     }
-                //     return
-                // }
-                for arg, i in e.args {
-                    val := expr_to_val(arg)
-                    node := val_to_node[val]
-                    repr := uf_find(nodes, node)
-
-                    act_t, exp_t := nodes[repr].t, to_type(rel.types[i])
-                    next_t := narrow_types(act_t, exp_t)
-                    if next_t == .Error {
-                        report_type_mismatch(c, rel.name, i, arg, exp_t, act_t)
-                        return
-                    }
-                    nodes[repr].t = next_t
-
-                    // key := type_key(arg)
-                    // prev_t, ok := expr_types[key]
-                    // assert(ok)
-                    // next_t := rel.types[i]
-                    // if mismatched(prev_t, next_t) {
-                    //     report_type_mismatch(c, arg, rel, i, prev_t)
-                    // } else {
-                    //     expr_types[key] = merge_types(prev_t, next_t)
-                    // }
-                }
-            }
+            nodes[repr].t = next_t
         }
     }
-}
-
-to_type :: proc(s: string) -> Type {
-    if s == TYPE_INT { return .Int }
-    if s == TYPE_STR { return .Str }
-    return .Str
 }
 
 @private
@@ -403,11 +379,11 @@ print_type_nodes :: proc(nodes: []Type_Node, val_to_node: map[string]int, field_
         names[id] = fmt.tprintf("%s[%d]", key.rel, key.idx)
     }
 
-    fmt.println("  ID  Parent  Size  Type  Variable / Field")
+    fmt.println("  ID  Parent  Type  Variable / Field")
     for node, id in nodes {
-        fmt.printf("%4d  " + theme.DEBUG_LOOKUP + "%6d" + theme.RESET + "  %4d  " +
+        fmt.printf("%4d  " + theme.DEBUG_LOOKUP + "%6d" + theme.RESET + "  " +
                    theme.DEBUG_OP + "%-4v  %s" + theme.RESET + "\n",
-                   id, node.parent, node.size, node.t, names[id])
+                   id, node.parent, node.t, names[id])
     }
 }
 
