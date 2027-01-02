@@ -2,7 +2,6 @@ package compiler
 
 import "core:fmt"
 import "core:slice"
-import "core:strings"
 
 import tokenizer "../tokenizer"
 import parser "../parser"
@@ -25,46 +24,9 @@ INT_REPR :: "0"
 @private
 STR_REPR :: ""
 
-@private
-resolve_relations :: proc(c: ^Compiler) -> bool {
-    for rule in c.program.rules {
-        for atom in rule.head {
-            arity := len(atom.args)
-            if rel, exists := c.program.relations[atom.op]; exists {
-                if rel.arity != arity {
-                    arity_mismatch_error(c, atom, rel, is_redeclaration = true)
-                }
-                continue
-            }
-
-            rel := Relation{name = atom.op, arity = arity}
-            rel.fields = make([dynamic]string, arity, c.program.allocator)
-            rel.types = make([dynamic]Type, arity, c.program.allocator)
-            for &t in rel.types { t = .Any }
-            c.program.relations[atom.op] = rel
-        }
-    }
-
-    // A body can reference a relation defined by a later rule.
-    for rule in c.program.rules {
-        single := [1]Expr{rule.body}
-        atoms := single[:]
-        if rule.body.kind == .And { atoms = rule.body.args[:] }
-        for atom in atoms {
-            rel, exists := c.program.relations[atom.op]
-            if exists && rel.arity != len(atom.args) {
-                arity_mismatch_error(c, atom, rel, is_redeclaration = false)
-            }
-        }
-    }
-    return len(c.diagnostics) == 0
-}
-
 // Runs after normalization.
 @private
 infer_types :: proc(c: ^Compiler) {
-    if !resolve_relations(c) { return }
-
     for rule in c.program.rules {
         nodes := make([dynamic]Type_Node)
         field_to_node := make(map[Field_Key]int)
@@ -187,43 +149,6 @@ t_desc :: proc(t: Type) -> string {
     case .Any, .Error: panic("Unexpected")
     }
     unreachable()
-}
-
-@private
-arity_mismatch_error :: proc(c: ^Compiler, atom: Expr, rel: Relation, is_redeclaration: bool) {
-    d := parser.Diagnostic{
-        kind = .Compile,
-        message = fmt.aprintf(
-            "Relation '%s' expects " + theme.EXPECTED + "%d" + theme.RESET +
-                " arguments, got " + theme.ERROR + "%d" + theme.RESET,
-            atom.op, rel.arity, len(atom.args), allocator = c.program.allocator,
-        ),
-        primary = atom.first_token.range,
-    }
-    if rel.declared_at.row > 0 {
-        hint_label := is_redeclaration ? "Previously declared at" : "Declared at"
-        d.hint = fmt.aprintf(
-            "%s (%v:%v)", hint_label,
-            rel.declared_at.row, rel.declared_at.col, allocator = c.program.allocator,
-        )
-    } else {
-        hint := strings.builder_make(allocator = c.program.allocator)
-        strings.write_string(&hint, "Arity inferred from rules at")
-        rules := c.original_rules
-        if rules == nil { rules = c.program.rules }
-        for rule in rules {
-            for head in rule.head {
-                pos := head.first_token.range.start
-                if is_redeclaration && pos.offset >= atom.first_token.range.start.offset { break }
-                if head.op == rel.name && len(head.args) == rel.arity {
-                    fmt.sbprintf(&hint, " (%v:%v)", pos.row, pos.col)
-                    break
-                }
-            }
-        }
-        d.hint = strings.to_string(hint)
-    }
-    append(&c.diagnostics, d)
 }
 
 @private

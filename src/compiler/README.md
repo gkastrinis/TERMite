@@ -10,6 +10,14 @@ After validation succeeds, every rule satisfies these expression-context require
 
 Validation leaves the AST unchanged.
 
+## Resolve relations
+
+The compiler registers all rule heads before checking calls, so bodies can refer to later definitions.
+The first head of an undeclared relation establishes its arity and initializes each field type to `Any`.
+Heads and calls must match the established arity. Calls alone do not introduce relations.
+
+The pass checks the original conjunctions and disjunctions before normalization can duplicate a call.
+
 ## Normalize
 
 After normalization, subsequent passes can rely on these AST invariants for every rule.
